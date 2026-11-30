@@ -1,0 +1,7 @@
+**/bin/
+**/obj/
+artifacts/
+.DS_Store
+
+.build-win/
+.install/
