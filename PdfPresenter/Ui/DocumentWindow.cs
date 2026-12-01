@@ -13,14 +13,20 @@ namespace PdfPresenter.Ui;
 
 internal sealed class DocumentWindow : Window
 {
+    private static readonly BoxShadows PageShadow = BoxShadows.Parse("0 10 24 #24172119");
     private readonly Workspace workspace;
-    private readonly ListBox thumbnails = new() { Padding = new Thickness(8, 8), Background = UiElements.Paper, BorderThickness = new Thickness(0) };
-    private readonly ComboBox displays = new() { Width = 174, PlaceholderText = "Нет второго экрана", MinHeight = 36 };
+    private readonly ListBox thumbnails = new() { Background = Brushes.White, BorderThickness = new Thickness(0) };
+    private readonly ComboBox displays = new()
+    {
+        Width = 174, PlaceholderText = "Нет второго экрана", MinHeight = 34, FontSize = 13,
+        BorderThickness = new Thickness(1), VerticalAlignment = VerticalAlignment.Center
+    };
     private readonly Image preview = UiElements.Preview();
+    private readonly Border previewFrame;
     private readonly Grid stage = new() { Background = UiElements.Canvas, ClipToBounds = true };
-    private readonly TextBlock status = UiElements.Text(foreground: UiElements.Muted, size: 13);
-    private readonly TextBlock counter = UiElements.Text(foreground: UiElements.Muted, size: 13);
-    private readonly TextBlock documentName = UiElements.Text("Открыть презентацию", size: 15);
+    private readonly TextBlock status = UiElements.Text(foreground: UiElements.Muted, size: 12);
+    private readonly TextBlock counter = UiElements.Text(foreground: UiElements.Muted, size: 12);
+    private readonly TextBlock pageTotal = UiElements.Text(foreground: UiElements.Muted, size: 12);
     private readonly TextBlock emptyHeading = UiElements.Text("Откройте PDF", size: 24);
     private readonly TextBlock emptyBody = UiElements.Text("Перетащите файл сюда или нажмите «Открыть PDF».", UiElements.Muted);
     private readonly HashSet<Grid> visibleThumbnailRows = [];
@@ -31,9 +37,8 @@ internal sealed class DocumentWindow : Window
     private readonly Button showMenuButton;
     private readonly Button compactShowButton;
     private readonly Button compactScreenButton;
-    private readonly TextBlock appName;
-    private readonly Border documentTitle;
-    private readonly StackPanel launch;
+    private readonly TextBlock screenLabel = UiElements.Text("Экран зрителей", UiElements.Muted, 12);
+    private readonly Grid railHeading;
     private readonly StackPanel compactControls;
     private readonly ContextMenu showMenu = new();
     private readonly ContextMenu screenMenu = new();
@@ -55,51 +60,39 @@ internal sealed class DocumentWindow : Window
         Height = 760;
         MinWidth = 290;
         MinHeight = 112;
-        Background = UiElements.Paper;
+        UiElements.ApplyFocusTheme(this, dark: false);
+        UiElements.ApplyThumbnailTheme(thumbnails);
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
 
-        open = UiElements.Button("Открыть PDF", () => _ = PickAsync());
+        open = UiElements.Button("Открыть PDF", () => _ = PickAsync(), "Открыть PDF");
         fromStart = UiElements.Button("С начала", () => StartShow(0));
-        fromCurrent = UiElements.Button("С текущего", () => StartShow(thumbnails.SelectedIndex));
+        fromCurrent = UiElements.AccentButton("▶  С текущего", () => StartShow(thumbnails.SelectedIndex),
+            "С текущего слайда");
+        ToolTip.SetTip(fromStart, "С начала · F5");
+        ToolTip.SetTip(fromCurrent, "С текущего слайда · Shift+F5");
         var menuFromStart = new MenuItem { Header = "С начала" };
         menuFromStart.Click += (_, _) => StartShow(0);
         var menuFromCurrent = new MenuItem { Header = "С текущего слайда" };
         menuFromCurrent.Click += (_, _) => StartShow(thumbnails.SelectedIndex);
         showMenu.Items.Add(menuFromStart);
         showMenu.Items.Add(menuFromCurrent);
-        showMenuButton = UiElements.Button("Показ ▾", () => showMenu.Open(showMenuButton), "Начать показ PDF");
+        showMenuButton = UiElements.AccentButton("Показ ▾", () => showMenu.Open(showMenuButton), "Начать показ PDF");
         showMenuButton.IsVisible = false;
-        fromCurrent.Background = UiElements.Accent;
-        fromCurrent.Foreground = Brushes.White;
-        fromCurrent.BorderBrush = UiElements.Accent;
-        fromCurrent.FontWeight = FontWeight.SemiBold;
-        documentName.TextTrimming = TextTrimming.CharacterEllipsis;
-        documentName.FontWeight = FontWeight.Medium;
         AutomationProperties.SetName(displays, "Экран зрителей");
         AutomationProperties.SetName(thumbnails, "Страницы PDF");
+        AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
         status.TextTrimming = TextTrimming.CharacterEllipsis;
 
-        toolbar = UiElements.Grid("Auto", "Auto,*,Auto,Auto");
-        toolbar.Margin = new Thickness(18, 10);
-        appName = UiElements.Text("PDFPresenter", size: 17);
-        appName.FontWeight = FontWeight.Bold;
-        appName.Margin = new Thickness(0, 0, 22, 0);
-        toolbar.Put(appName);
-        documentName.Margin = new Thickness(14, 0, 16, 0);
-        documentTitle = UiElements.Surface(documentName, UiElements.Paper, UiElements.Line,
-            new Thickness(1, 0, 0, 0));
-        toolbar.Put(documentTitle, column: 1);
-        open.Margin = new Thickness(0, 0, 18, 0);
-        toolbar.Put(open, column: 2);
-        launch = UiElements.Row(8, fromStart, fromCurrent, showMenuButton);
-        launch.Margin = new Thickness(0, 0, 18, 0);
-        var actions = UiElements.Row(0, launch,
-            UiElements.Surface(displays, UiElements.Paper, UiElements.Line, new Thickness(1, 0, 0, 0)));
-        displays.Margin = new Thickness(16, 0, 0, 0);
-        toolbar.Put(actions, column: 3);
+        toolbar = UiElements.Grid("Auto", "Auto,*,Auto");
+        toolbar.Margin = new Thickness(16, 11);
+        toolbar.Put(open);
+        screenLabel.FontWeight = FontWeight.SemiBold;
+        var actions = UiElements.Row(8, screenLabel, displays, fromStart, fromCurrent, showMenuButton);
+        toolbar.Put(actions, column: 2);
 
         emptyHeading.FontWeight = FontWeight.SemiBold;
         emptyHeading.TextAlignment = TextAlignment.Center;
+        emptyHeading.TextWrapping = TextWrapping.Wrap;
         emptyBody.TextAlignment = TextAlignment.Center;
         emptyBody.TextWrapping = TextWrapping.Wrap;
         empty = new StackPanel
@@ -110,20 +103,36 @@ internal sealed class DocumentWindow : Window
             HorizontalAlignment = HorizontalAlignment.Center,
             Children = { emptyHeading, emptyBody }
         };
-        preview.Margin = new Thickness(28);
-        stage.Children.Add(preview);
+        previewFrame = UiElements.Surface(preview, Brushes.White, UiElements.Line, new Thickness(1));
+        previewFrame.HorizontalAlignment = HorizontalAlignment.Center;
+        previewFrame.VerticalAlignment = VerticalAlignment.Center;
+        previewFrame.Margin = new Thickness(32);
+        previewFrame.BoxShadow = PageShadow;
+        previewFrame.IsVisible = false;
+        stage.Children.Add(previewFrame);
         stage.Children.Add(empty);
-        body = UiElements.Grid("*", "238,*");
-        body.Put(UiElements.Surface(thumbnails, UiElements.Paper, UiElements.Line, new Thickness(0, 0, 1, 0)));
+        var railLabel = UiElements.Text("Страницы", UiElements.Muted, 12);
+        railLabel.FontWeight = pageTotal.FontWeight = FontWeight.SemiBold;
+        railHeading = UiElements.Grid("Auto", "*,Auto");
+        railHeading.Margin = new Thickness(14, 12, 14, 6);
+        railHeading.Put(railLabel);
+        railHeading.Put(pageTotal, column: 1);
+        railHeading.IsVisible = false;
+        var rail = UiElements.Grid("Auto,*");
+        rail.Put(railHeading);
+        rail.Put(thumbnails, 1);
+        body = UiElements.Grid("*", "212,*");
+        body.Put(UiElements.Surface(rail, Brushes.White, UiElements.Line, new Thickness(0, 0, 1, 0)));
         body.Put(stage, column: 1);
 
         var footer = UiElements.Grid("Auto", "Auto,*,Auto");
-        footer.Margin = new Thickness(16, 6);
+        footer.MinHeight = 31;
+        footer.Margin = new Thickness(13, 0);
         footer.Put(counter);
         status.Margin = new Thickness(14, 0, 0, 0);
         footer.Put(status, column: 1);
         var compactOpenButton = UiElements.Button("Открыть", () => _ = PickAsync(), "Открыть PDF");
-        compactShowButton = UiElements.Button("Показ ▾", () => showMenu.Open(compactShowButton), "Начать показ PDF");
+        compactShowButton = UiElements.AccentButton("Показ ▾", () => showMenu.Open(compactShowButton), "Начать показ PDF");
         compactScreenButton = UiElements.Button("Экран ▾", OpenScreenMenu, "Выбрать экран зрителей");
         foreach (var button in new[] { compactOpenButton, compactShowButton, compactScreenButton })
         {
@@ -171,8 +180,7 @@ internal sealed class DocumentWindow : Window
     public async Task LoadAsync(string fullPath)
     {
         path = fullPath;
-        Title = $"{Path.GetFileName(fullPath)} — PDFPresenter";
-        documentName.Text = Path.GetFileName(fullPath);
+        Title = Path.GetFileName(fullPath);
         emptyHeading.Text = "Открываем PDF…";
         emptyBody.Text = "";
         SetStatus("");
@@ -200,7 +208,6 @@ internal sealed class DocumentWindow : Window
             emptyBody.Text = error is IOException or InvalidDataException or InvalidOperationException ? error.Message
                 : "Проверьте, что файл доступен для чтения.";
             Title = "PDFPresenter";
-            documentName.Text = "Открыть презентацию";
             UpdateActions();
         }
     }
@@ -233,22 +240,25 @@ internal sealed class DocumentWindow : Window
     {
         var image = UiElements.Preview();
         var row = UiElements.Grid("92", "32,*");
-        row.Margin = new Thickness(0, 2);
-        var number = UiElements.Text((index + 1).ToString(), UiElements.Muted, 15);
+        var number = UiElements.Text((index + 1).ToString(), UiElements.Muted, 12);
         number.FontWeight = FontWeight.SemiBold;
         number.HorizontalAlignment = HorizontalAlignment.Center;
         row.Put(number);
         var tile = UiElements.Surface(image, Brushes.White, UiElements.Line, new Thickness(1));
-        tile.CornerRadius = new CornerRadius(6);
-        tile.Margin = new Thickness(2, 2, 4, 2);
+        tile.CornerRadius = new CornerRadius(3);
+        tile.ClipToBounds = true;
+        tile.Margin = new Thickness(0, 4, 4, 4);
         row.Put(tile, column: 1);
-        AutomationProperties.SetName(row, $"Слайд {index + 1}");
+        var selection = UiElements.Surface(row, Brushes.Transparent, Brushes.Transparent, new Thickness(1));
+        selection.CornerRadius = new CornerRadius(7);
+        selection.Margin = new Thickness(0, 1);
+        AutomationProperties.SetName(selection, $"Слайд {index + 1}");
 
         void UpdateSelection(object? _, SelectionChangedEventArgs __)
         {
             bool selected = thumbnails.SelectedIndex == index;
-            tile.BorderBrush = selected ? UiElements.Accent : UiElements.Line;
-            tile.BorderThickness = new Thickness(selected ? 2 : 1);
+            selection.Background = selected ? UiElements.AccentPale : Brushes.Transparent;
+            selection.BorderBrush = selected ? UiElements.Accent : Brushes.Transparent;
             number.Foreground = selected ? UiElements.Accent : UiElements.Muted;
         }
 
@@ -284,7 +294,7 @@ internal sealed class DocumentWindow : Window
             UiElements.Cancel(ref request);
             image.SetFrame(null);
         };
-        return row;
+        return selection;
     }
 
     private async Task UpdatePreviewAsync()
@@ -295,9 +305,10 @@ internal sealed class DocumentWindow : Window
         previewRequest = new CancellationTokenSource();
         var token = previewRequest.Token;
         var page = thumbnails.SelectedIndex;
-        counter.Text = $"{page + 1} из {document.PageCount}";
-        int width = (int)Math.Ceiling((stage.Bounds.Width - preview.Margin.Left - preview.Margin.Right) * RenderScaling);
-        int height = (int)Math.Ceiling((stage.Bounds.Height - preview.Margin.Top - preview.Margin.Bottom) * RenderScaling);
+        counter.Text = $"Стр. {page + 1} из {document.PageCount}";
+        pageTotal.Text = document.PageCount.ToString();
+        int width = (int)Math.Ceiling((stage.Bounds.Width - previewFrame.Margin.Left - previewFrame.Margin.Right - 2) * RenderScaling);
+        int height = (int)Math.Ceiling((stage.Bounds.Height - previewFrame.Margin.Top - previewFrame.Margin.Bottom - 2) * RenderScaling);
         if (width <= 0 || height <= 0)
             return;
         try
@@ -306,6 +317,7 @@ internal sealed class DocumentWindow : Window
             if (token.IsCancellationRequested)
                 return;
             preview.SetFrame(frame);
+            previewFrame.IsVisible = true;
             empty.IsVisible = false;
             foreach (var neighbor in new[] { page + 1, page - 1 }.Where(index => index >= 0 && index < document.PageCount))
                 await workspace.Renderer.RenderAsync(document, neighbor, width, height, RenderPriority.Nearby, token);
@@ -323,8 +335,12 @@ internal sealed class DocumentWindow : Window
 
     private void StartShow(int page)
     {
-        if (Document is { } document && displays.SelectedItem is DisplayChoice display && page >= 0)
+        if (Document is not { } document || page < 0)
+            return;
+        if (displays.SelectedItem is DisplayChoice display)
             _ = workspace.Show.StartAsync(this, document, page, display.Screen);
+        else
+            SetStatus("Подключите дополнительный экран для показа.");
     }
 
     private void RefreshDisplays(object? sender, EventArgs args)
@@ -335,6 +351,7 @@ internal sealed class DocumentWindow : Window
 
     private void UpdateActions()
     {
+        railHeading.IsVisible = toolbar.IsVisible && Document is not null;
         fromStart.IsEnabled = fromCurrent.IsEnabled = Document is not null && displays.SelectedItem is DisplayChoice;
         showMenuButton.IsEnabled = fromCurrent.IsEnabled;
         compactShowButton.IsEnabled = fromCurrent.IsEnabled;
@@ -366,24 +383,22 @@ internal sealed class DocumentWindow : Window
         bool small = size.Width < 680;
         toolbar.IsVisible = !tiny;
         compactControls.IsVisible = tiny;
-        appName.IsVisible = size.Width >= 1040;
-        documentTitle.IsVisible = size.Width >= 760;
+        railHeading.IsVisible = !tiny && Document is not null;
+        screenLabel.IsVisible = !small;
         fromStart.IsVisible = fromCurrent.IsVisible = !small;
         showMenuButton.IsVisible = small;
 
-        toolbar.Margin = small ? new Thickness(8, 4) : new Thickness(18, 10);
+        toolbar.Margin = small ? new Thickness(8, 6) : new Thickness(16, 11);
         open.Content = small ? "Открыть" : "Открыть PDF";
-        open.Margin = new Thickness(0, 0, small ? 8 : 18, 0);
-        launch.Spacing = small ? 0 : 8;
-        launch.Margin = new Thickness(0, 0, small ? 8 : 18, 0);
-        displays.Width = small ? 128 : 174;
-        displays.Margin = new Thickness(small ? 8 : 16, 0, 0, 0);
+        displays.Width = small ? 142 : 174;
 
-        body.ColumnDefinitions[0].Width = new GridLength(Math.Clamp(size.Width * 0.19, 78, 238));
+        double railWidth = tiny ? 78 : Math.Clamp(size.Width * 0.18, 102, 212);
+        body.ColumnDefinitions[0].Width = new GridLength(railWidth);
         thumbnails.Padding = tiny ? new Thickness(1, 2) : small ? new Thickness(3, 4) : new Thickness(8, 8);
-        preview.Margin = new Thickness(Math.Clamp(size.Width * 0.022, tiny ? 2 : 6, 28));
+        previewFrame.Margin = new Thickness(tiny ? 2 : Math.Clamp(size.Width * 0.03, 12, 42));
+        previewFrame.BoxShadow = tiny ? default : PageShadow;
         thumbnailHeight = tiny ? Math.Clamp(size.Height * 0.24, 28, 44)
-            : Math.Clamp(size.Height * 0.13, 44, 92);
+            : Math.Clamp((railWidth - 39) * 9 / 16 + 8, 44, 108);
         foreach (var row in visibleThumbnailRows.ToArray())
             ApplyThumbnailLayout(row, tiny);
 
@@ -391,20 +406,19 @@ internal sealed class DocumentWindow : Window
         emptyBody.IsVisible = !tiny;
         emptyBody.FontSize = small ? 12 : 14;
         empty.Margin = small ? new Thickness(8) : new Thickness(24);
-        counter.FontSize = tiny ? 11 : 13;
+        counter.FontSize = tiny ? 10 : 12;
         status.IsVisible = !tiny;
     }
 
     private void ApplyThumbnailLayout(Grid row, bool tiny)
     {
         row.RowDefinitions[0].Height = new GridLength(thumbnailHeight);
-        row.ColumnDefinitions[0].Width = new GridLength(tiny ? 17 : 32);
+        row.ColumnDefinitions[0].Width = new GridLength(tiny ? 17 : 24);
         if (row.Children.OfType<TextBlock>().FirstOrDefault() is { } number)
-            number.FontSize = tiny ? 10 : 15;
+            number.FontSize = tiny ? 9 : 12;
         if (row.Children.OfType<Border>().FirstOrDefault() is { } tile)
         {
-            tile.MaxWidth = tiny ? 42 : double.PositiveInfinity;
-            tile.HorizontalAlignment = tiny ? HorizontalAlignment.Left : HorizontalAlignment.Stretch;
+            tile.Margin = tiny ? new Thickness(0, 2, 2, 2) : new Thickness(0, 4, 4, 4);
         }
     }
 
@@ -417,7 +431,20 @@ internal sealed class DocumentWindow : Window
             _ = PickAsync();
             return;
         }
-        if (!displays.IsDropDownOpen && workspace.Show.TryGetPresenter(this) is { } presenter)
+        if (displays.IsDropDownOpen || showMenu.IsOpen || screenMenu.IsOpen)
+            return;
+        if (args.Key == Key.F5 && args.KeyModifiers is KeyModifiers.None or KeyModifiers.Shift)
+        {
+            args.Handled = true;
+            StartShow(args.KeyModifiers == KeyModifiers.Shift ? thumbnails.SelectedIndex : 0);
+            return;
+        }
+        if (args.Key == Key.Escape && args.KeyModifiers == KeyModifiers.None && workspace.Show.CancelPendingStart(this))
+        {
+            args.Handled = true;
+            return;
+        }
+        if (workspace.Show.TryGetPresenter(this) is { } presenter)
             presenter.HandleKeys(sender, args);
     }
 

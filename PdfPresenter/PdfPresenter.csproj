@@ -6,6 +6,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon Condition="'$(RuntimeIdentifier)' == '' Or $(RuntimeIdentifier.StartsWith('win'))">../packaging/windows/PDFPresenter.ico</ApplicationIcon>
     <Product>PDFPresenter</Product>
     <Version>0.1.1</Version>
   </PropertyGroup>

@@ -18,6 +18,7 @@ MinVersion=10.0.22621
 ArchitecturesAllowed={#InstallArchitecture}
 ArchitecturesInstallIn64BitMode={#InstallArchitecture}
 ChangesAssociations=yes
+SetupIconFile=PDFPresenter.ico
 UninstallDisplayIcon={app}\PdfPresenter.exe
 OutputBaseFilename=PDFPresenter-Setup-{#Target}
 Compression=lzma2

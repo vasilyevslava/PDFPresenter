@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -12,40 +13,54 @@ namespace PdfPresenter.Ui;
 
 internal sealed class ShowController(RenderService renderer) : IDisposable
 {
+    private sealed record PendingStart(DocumentWindow Owner, int Page, Screen Screen, PixelRect Bounds)
+    {
+        public CancellationTokenSource Cancellation { get; } = new();
+    }
+
     private ShowSession? current;
-    private CancellationTokenSource? start;
-    private DocumentWindow? pendingOwner;
+    private PendingStart? pending;
 
     public async Task StartAsync(DocumentWindow owner, PdfDocument document, int page, Screen screen)
     {
+        var bounds = screen.Bounds;
+        if (pending is { } existing && existing.Owner == owner && existing.Page == page &&
+            existing.Screen.Equals(screen) && existing.Bounds == bounds)
+            return;
+
         CancelStart();
-        pendingOwner = owner;
-        start = new CancellationTokenSource();
-        var token = start.Token;
+        var request = new PendingStart(owner, page, screen, bounds);
+        pending = request;
+        using var cancellation = request.Cancellation;
+        var token = cancellation.Token;
         owner.SetStatus("Готовим показ…");
         try
         {
             var frame = await RenderAsync(renderer, document, page, screen, RenderPriority.Show, token);
             if (token.IsCancellationRequested || !owner.IsVisible)
                 return;
-            if (!DisplayChoice.For(owner).Any(choice => choice.Screen.Equals(screen)))
+            if (!DisplayChoice.For(owner).Any(choice => choice.Screen.Equals(screen) && choice.Screen.Bounds == bounds))
             {
                 owner.SetStatus("Экран зрителей недоступен. Выберите другой экран.");
                 return;
             }
 
             var session = new ShowSession(this, renderer, owner, document, page);
-            current?.Dispose();
-            current = session;
             try
             {
                 session.Start(screen, frame);
+                if (!session.IsShowingOn(screen, bounds))
+                    throw new InvalidOperationException("Экран зрителей недоступен. Выберите другой экран.");
             }
             catch
             {
-                End(session);
+                session.Dispose();
                 throw;
             }
+            var previous = current;
+            current = session;
+            previous?.Dispose();
+            session.Presenter.Activate();
             owner.SetStatus("");
         }
         catch (OperationCanceledException) { }
@@ -56,20 +71,25 @@ internal sealed class ShowController(RenderService renderer) : IDisposable
         }
         finally
         {
-            if (!token.IsCancellationRequested)
-            {
-                pendingOwner = null;
-                UiElements.Cancel(ref start);
-            }
+            if (ReferenceEquals(pending, request))
+                pending = null;
         }
     }
 
     public PresenterWindow? TryGetPresenter(DocumentWindow owner) =>
         current?.Owner == owner ? current.Presenter : null;
 
+    public bool CancelPendingStart(DocumentWindow owner)
+    {
+        if (pending is null || (pending.Owner != owner && current?.Owner != owner))
+            return false;
+        CancelStart();
+        return true;
+    }
+
     public void OwnerClosed(DocumentWindow owner)
     {
-        if (pendingOwner == owner)
+        if (pending?.Owner == owner)
             CancelStart();
         if (current?.Owner == owner)
             current.End();
@@ -90,9 +110,10 @@ internal sealed class ShowController(RenderService renderer) : IDisposable
 
     private void CancelStart()
     {
-        UiElements.Cancel(ref start);
-        pendingOwner?.SetStatus("");
-        pendingOwner = null;
+        var request = pending;
+        pending = null;
+        request?.Cancellation.Cancel();
+        request?.Owner.SetStatus("");
     }
 
     internal static Task<PageFrame> RenderAsync(RenderService renderer, PdfDocument document, int page,
@@ -122,6 +143,9 @@ internal sealed class ShowSession : IDisposable
     public int CurrentPage { get; private set; }
     public int RequestedPage { get; private set; }
     public bool IsPaused => audience is null;
+    public string AudienceScreenLabel => string.IsNullOrWhiteSpace(target?.DisplayName)
+        ? "Идёт показ"
+        : $"Идёт показ · {target.DisplayName}";
 
     public ShowSession(ShowController controller, RenderService renderer, DocumentWindow owner,
         PdfDocument document, int page)
@@ -154,15 +178,20 @@ internal sealed class ShowSession : IDisposable
     {
         OpenAudience(screen, frame);
         Presenter.Position = presenterPosition;
-        Presenter.Show();
-        Presenter.Activate();
+        Presenter.SetRecovery(false);
         Presenter.SetCurrent(CurrentPage, PageCount, frame);
+        Presenter.Show();
         screens.Changed += ScreensChanged;
         screenEventsAttached = true;
         elapsed.Start();
         timer.Start();
         _ = WarmAsync(ResetTurn());
     }
+
+    public bool IsShowingOn(Screen screen, PixelRect bounds) =>
+        audience is { IsVisible: true } window &&
+        screens.All.Any(candidate => candidate.Equals(screen) && candidate.Bounds == bounds) &&
+        window.Screens.ScreenFromWindow(window)?.Equals(screen) == true;
 
     public async Task GoToAsync(int page)
     {
@@ -242,11 +271,11 @@ internal sealed class ShowSession : IDisposable
         targetBounds = screen.Bounds;
         try
         {
+            window.SetFrame(frame);
             window.Show();
             if (window.Screens.ScreenFromWindow(window)?.Equals(screen) != true)
                 throw new InvalidOperationException("Не удалось вывести показ на выбранный экран.");
-            window.SetFrame(frame);
-            window.WindowState = WindowState.FullScreen;
+            window.PresentFullScreen(targetBounds);
         }
         catch
         {
@@ -329,6 +358,12 @@ internal sealed class ShowSession : IDisposable
             controller.End(this);
     }
 
+    public void CancelOrEnd()
+    {
+        if (!controller.CancelPendingStart(Owner))
+            End();
+    }
+
     public void Dispose()
     {
         if (disposed)
@@ -340,14 +375,15 @@ internal sealed class ShowSession : IDisposable
         timer.Stop();
         elapsed.Stop();
         CloseAudience();
-        if (Presenter.IsVisible)
-            Presenter.Close();
+        Presenter.Close();
     }
 }
 
 internal sealed class AudienceWindow : Window
 {
+    private const int MacMainMenuWindowLevel = 8;
     private readonly Image image = UiElements.Preview();
+    private WindowsAudienceLayer? windowsLayer;
 
     public AudienceWindow(Screen screen)
     {
@@ -362,8 +398,46 @@ internal sealed class AudienceWindow : Window
         Width = screen.Bounds.Width / screen.Scaling;
         Height = screen.Bounds.Height / screen.Scaling;
         Content = image;
-        Closed += (_, _) => image.SetFrame(null);
+        Closed += (_, _) =>
+        {
+            windowsLayer?.Dispose();
+            image.SetFrame(null);
+        };
     }
 
     public void SetFrame(PageFrame frame) => image.SetFrame(frame);
+
+    public void PresentFullScreen(PixelRect bounds)
+    {
+        // The borderless macOS window already fills its display. Native fullscreen creates a Space
+        // and may move it to a different display while another app is in fullscreen.
+        if (OperatingSystem.IsMacOS())
+        {
+            if (TryGetPlatformHandle() is { HandleDescriptor: "NSWindow" } macWindow)
+            {
+                SetMacWindowLevel(macWindow.Handle, RegisterMacSelector("setLevel:"), (nint)(CGWindowLevelForKey(MacMainMenuWindowLevel) + 1));
+                OrderMacWindowFront(macWindow.Handle, RegisterMacSelector("orderFrontRegardless"));
+            }
+            return;
+        }
+        WindowState = WindowState.FullScreen;
+        if (OperatingSystem.IsWindows())
+        {
+            if (TryGetPlatformHandle() is not { HandleDescriptor: "HWND" } handle)
+                throw new InvalidOperationException("Не удалось получить окно показа на экране зрителей.");
+            windowsLayer = new WindowsAudienceLayer(handle.Handle, bounds);
+        }
+    }
+
+    [DllImport("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")]
+    private static extern int CGWindowLevelForKey(int key);
+
+    [DllImport("/usr/lib/libobjc.A.dylib", EntryPoint = "sel_registerName")]
+    private static extern IntPtr RegisterMacSelector(string name);
+
+    [DllImport("/usr/lib/libobjc.A.dylib", EntryPoint = "objc_msgSend")]
+    private static extern void SetMacWindowLevel(IntPtr window, IntPtr selector, nint level);
+
+    [DllImport("/usr/lib/libobjc.A.dylib", EntryPoint = "objc_msgSend")]
+    private static extern void OrderMacWindowFront(IntPtr window, IntPtr selector);
 }

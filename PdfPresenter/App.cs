@@ -18,8 +18,8 @@ public sealed class App : Application
     {
         RequestedThemeVariant = ThemeVariant.Light;
         var theme = new FluentTheme();
-        theme.Palettes[ThemeVariant.Light] = new ColorPaletteResources { Accent = Color.Parse("#007564") };
-        theme.Palettes[ThemeVariant.Dark] = new ColorPaletteResources { Accent = Color.Parse("#62D3BA") };
+        theme.Palettes[ThemeVariant.Light] = new ColorPaletteResources { Accent = Color.Parse(UiElements.LightAccent) };
+        theme.Palettes[ThemeVariant.Dark] = new ColorPaletteResources { Accent = Color.Parse(UiElements.PresenterAccent) };
         Styles.Add(theme);
     }
 

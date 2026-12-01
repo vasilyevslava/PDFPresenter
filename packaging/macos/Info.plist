@@ -10,6 +10,8 @@
     <string>app.pdfpresenter.desktop</string>
     <key>CFBundleExecutable</key>
     <string>PdfPresenter</string>
+    <key>CFBundleIconFile</key>
+    <string>PDFPresenter.icns</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
