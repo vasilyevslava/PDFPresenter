@@ -12,30 +12,31 @@ namespace PdfPresenter.Ui;
 
 internal static class UiElements
 {
-    public const string LightAccent = "#185E4D";
-    public const string PresenterAccent = "#A7E0BE";
-    public static readonly IBrush Paper = Brush.Parse("#F8F9F7");
-    public static readonly IBrush Canvas = Brush.Parse("#E8EDE9");
-    public static readonly IBrush Line = Brush.Parse("#CFD8D0");
-    public static readonly IBrush Ink = Brush.Parse("#192922");
-    public static readonly IBrush Muted = Brush.Parse("#4A5E54");
+    public const string LightAccent = "#202020";
+    public const string PresenterAccent = "#F4F4F4";
+    public static readonly IBrush Paper = Brush.Parse("#FFFFFF");
+    public static readonly IBrush Rail = Brush.Parse("#F7F7F7");
+    public static readonly IBrush Canvas = Brush.Parse("#F2F2F2");
+    public static readonly IBrush Line = Brush.Parse("#DEDEDE");
+    public static readonly IBrush Ink = Brush.Parse("#202020");
+    public static readonly IBrush Muted = Brush.Parse("#606060");
     public static readonly IBrush Accent = Brush.Parse(LightAccent);
-    public static readonly IBrush AccentPale = Brush.Parse("#E3EFE8");
-    public static readonly IBrush Dark = Brush.Parse("#171E1C");
-    public static readonly IBrush DarkRaised = Brush.Parse("#202926");
-    public static readonly IBrush DarkCanvas = Brush.Parse("#121815");
-    public static readonly IBrush DarkLine = Brush.Parse("#3A4B42");
-    public static readonly IBrush DarkInk = Brush.Parse("#EEF6EE");
-    public static readonly IBrush DarkMuted = Brush.Parse("#B6C8BD");
+    public static readonly IBrush AccentPale = Brush.Parse("#E8E8E8");
+    public static readonly IBrush Dark = Brush.Parse("#181818");
+    public static readonly IBrush DarkRaised = Brush.Parse("#242424");
+    public static readonly IBrush DarkCanvas = Brush.Parse("#111111");
+    public static readonly IBrush DarkLine = Brush.Parse("#383838");
+    public static readonly IBrush DarkInk = Brush.Parse("#F4F4F4");
+    public static readonly IBrush DarkMuted = Brush.Parse("#B6B6B6");
     public static readonly IBrush DarkAccent = Brush.Parse(PresenterAccent);
-    public static readonly IBrush DarkWarning = Brush.Parse("#FFC2AC");
-    private static readonly IBrush LightHover = Brush.Parse("#EEF3EF");
-    private static readonly IBrush DarkHover = Brush.Parse("#293630");
+    public static readonly IBrush DarkWarning = Brush.Parse("#B6B6B6");
+    public static readonly IBrush LightHover = Brush.Parse("#F0F0F0");
+    private static readonly IBrush DarkHover = Brush.Parse("#2E2E2E");
     private static readonly FontFamily InterfaceFont = new(OperatingSystem.IsMacOS()
         ? ".AppleSystemUIFont"
         : "Segoe UI Variable Text");
 
-    public static void ApplyFocusTheme(Window window, bool dark)
+    public static void ApplyMonochromeTheme(Window window, bool dark)
     {
         window.FontFamily = InterfaceFont;
         window.RequestedThemeVariant = dark ? ThemeVariant.Dark : ThemeVariant.Light;
@@ -46,7 +47,7 @@ internal static class UiElements
         var ink = dark ? DarkInk : Ink;
         var muted = dark ? DarkMuted : Muted;
         var hover = dark ? DarkHover : LightHover;
-        var pressed = dark ? Brush.Parse("#33463C") : AccentPale;
+        var pressed = dark ? Brush.Parse("#363636") : AccentPale;
         var accent = dark ? DarkAccent : Accent;
         resources["ControlCornerRadius"] = new CornerRadius(7);
         foreach (var control in new[] { "Button", "ComboBox" })
@@ -69,8 +70,8 @@ internal static class UiElements
         resources["ComboBoxDropDownBackground"] = surface;
         resources["ComboBoxDropDownBorderBrush"] = line;
         resources["AccentButtonBackground"] = accent;
-        resources["AccentButtonBackgroundPointerOver"] = Brush.Parse(dark ? "#B7EACB" : "#135342");
-        resources["AccentButtonBackgroundPressed"] = Brush.Parse(dark ? "#90D0AA" : "#104437");
+        resources["AccentButtonBackgroundPointerOver"] = Brush.Parse(dark ? "#DEDEDE" : "#383838");
+        resources["AccentButtonBackgroundPressed"] = Brush.Parse(dark ? "#C8C8C8" : "#464646");
         resources["AccentButtonBackgroundDisabled"] = hover;
         resources["AccentButtonForeground"] = dark ? DarkCanvas : Brushes.White;
         resources["AccentButtonForegroundPointerOver"] = resources["AccentButtonForeground"];
@@ -178,6 +179,10 @@ internal static class UiElements
             window.WindowState = WindowState.Normal;
         window.Activate();
     }
+
+    public static bool IsNormalResize(Window window, WindowResizedEventArgs args) =>
+        window.WindowState == WindowState.Normal && args.ClientSize.Width > 0 && args.ClientSize.Height > 0 &&
+        args.Reason is WindowResizeReason.User or WindowResizeReason.Unspecified;
 
     public static void Cancel(ref CancellationTokenSource? cancellation)
     {

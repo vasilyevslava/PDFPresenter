@@ -20,6 +20,8 @@ internal sealed class ShowController(RenderService renderer) : IDisposable
 
     private ShowSession? current;
     private PendingStart? pending;
+    private Size? presenterSize;
+    private PixelPoint? presenterPosition;
 
     public async Task StartAsync(DocumentWindow owner, PdfDocument document, int page, Screen screen)
     {
@@ -45,10 +47,11 @@ internal sealed class ShowController(RenderService renderer) : IDisposable
                 return;
             }
 
-            var session = new ShowSession(this, renderer, owner, document, page);
+            var session = new ShowSession(this, renderer, owner, document, page, presenterSize);
             try
             {
-                session.Start(screen, frame);
+                session.Start(screen, frame, presenterPosition,
+                    current?.Presenter.WindowState == WindowState.Minimized);
                 if (!session.IsShowingOn(screen, bounds))
                     throw new InvalidOperationException("Экран зрителей недоступен. Выберите другой экран.");
             }
@@ -59,8 +62,17 @@ internal sealed class ShowController(RenderService renderer) : IDisposable
             }
             var previous = current;
             current = session;
+            RememberPresenterPosition(session);
+            if (session.Presenter.WindowState == WindowState.Normal && session.Presenter.ClientSize is { Width: > 0, Height: > 0 } size)
+                presenterSize = size;
+            session.Presenter.PositionChanged += (_, _) => RememberPresenterPosition(session);
+            session.Presenter.Resized += (_, args) =>
+            {
+                if (current == session && UiElements.IsNormalResize(session.Presenter, args))
+                    presenterSize = args.ClientSize;
+            };
             previous?.Dispose();
-            session.Presenter.Activate();
+            session.FocusShow();
             owner.SetStatus("");
         }
         catch (OperationCanceledException) { }
@@ -78,6 +90,12 @@ internal sealed class ShowController(RenderService renderer) : IDisposable
 
     public PresenterWindow? TryGetPresenter(DocumentWindow owner) =>
         current?.Owner == owner ? current.Presenter : null;
+
+    private void RememberPresenterPosition(ShowSession session)
+    {
+        if (current == session && session.Presenter.WindowState == WindowState.Normal)
+            presenterPosition = session.Presenter.Position;
+    }
 
     public bool CancelPendingStart(DocumentWindow owner)
     {
@@ -133,9 +151,10 @@ internal sealed class ShowSession : IDisposable
     private AudienceWindow? audience;
     private Screen? target;
     private PixelRect targetBounds;
-    private PixelPoint presenterPosition;
     private bool disposed;
     private bool screenEventsAttached;
+    private bool sharedScreen;
+    private bool loop;
 
     public DocumentWindow Owner { get; }
     public PresenterWindow Presenter { get; }
@@ -143,12 +162,8 @@ internal sealed class ShowSession : IDisposable
     public int CurrentPage { get; private set; }
     public int RequestedPage { get; private set; }
     public bool IsPaused => audience is null;
-    public string AudienceScreenLabel => string.IsNullOrWhiteSpace(target?.DisplayName)
-        ? "Идёт показ"
-        : $"Идёт показ · {target.DisplayName}";
-
     public ShowSession(ShowController controller, RenderService renderer, DocumentWindow owner,
-        PdfDocument document, int page)
+        PdfDocument document, int page, Size? rememberedSize = null)
     {
         this.controller = controller;
         this.renderer = renderer;
@@ -157,35 +172,85 @@ internal sealed class ShowSession : IDisposable
         CurrentPage = RequestedPage = page;
         screens = owner.Screens;
         Presenter = new PresenterWindow(this);
-        var home = screens.ScreenFromWindow(owner) ?? screens.Primary;
-        if (home is not null)
+        if (rememberedSize is { } size)
         {
-            var area = home.WorkingArea;
-            Presenter.Width = Math.Max(Presenter.MinWidth, Math.Min(Presenter.Width, area.Width / home.Scaling));
-            Presenter.Height = Math.Max(Presenter.MinHeight, Math.Min(Presenter.Height, area.Height / home.Scaling));
-            presenterPosition = new PixelPoint(
-                area.X + Math.Max(0, (int)(area.Width - Presenter.Width * home.Scaling) / 2),
-                area.Y + Math.Max(0, (int)(area.Height - Presenter.Height * home.Scaling) / 2));
-        }
-        else
-        {
-            presenterPosition = owner.Position;
+            Presenter.Width = size.Width;
+            Presenter.Height = size.Height;
         }
         timer.Tick += (_, _) => Presenter.SetTime(elapsed.Elapsed);
     }
 
-    public void Start(Screen screen, PageFrame frame)
+    public void Start(Screen screen, PageFrame frame, PixelPoint? rememberedPosition = null, bool minimized = false)
     {
+        PlacePresenter(screen, Owner, rememberedPosition);
         OpenAudience(screen, frame);
-        Presenter.Position = presenterPosition;
+        Presenter.ShowActivated = !sharedScreen && !minimized;
         Presenter.SetRecovery(false);
         Presenter.SetCurrent(CurrentPage, PageCount, frame);
         Presenter.Show();
+        if (minimized)
+            Presenter.WindowState = WindowState.Minimized;
         screens.Changed += ScreensChanged;
         screenEventsAttached = true;
         elapsed.Start();
         timer.Start();
         _ = WarmAsync(ResetTurn());
+    }
+
+    private void PlacePresenter(Screen audienceScreen, Window reference, PixelPoint? rememberedPosition = null)
+    {
+        if (rememberedPosition is { } position)
+        {
+            // Use a point just inside the title bar so a partly off-screen window can keep its position.
+            var titlePoint = new PixelPoint(position.X + 24, position.Y + 12);
+            var rememberedDisplay = screens.All.FirstOrDefault(candidate => candidate.Bounds.Contains(titlePoint));
+            if (rememberedDisplay is not null)
+            {
+                sharedScreen = rememberedDisplay.Equals(audienceScreen);
+                Presenter.Position = position;
+                return;
+            }
+        }
+
+        var home = screens.ScreenFromWindow(reference) ?? screens.Primary;
+        var display = home is not null && !home.Equals(audienceScreen) ? home
+            : screens.All.FirstOrDefault(candidate => !candidate.Equals(audienceScreen)) ?? audienceScreen;
+        sharedScreen = display.Equals(audienceScreen);
+        if (reference == Presenter && home?.Equals(display) == true)
+            return;
+
+        var area = display.WorkingArea;
+        var size = Presenter.IsVisible ? Presenter.ClientSize : new Size(Presenter.Width, Presenter.Height);
+        Presenter.Width = Math.Max(Presenter.MinWidth, Math.Min(size.Width, area.Width / display.Scaling));
+        Presenter.Height = Math.Max(Presenter.MinHeight, Math.Min(size.Height, area.Height / display.Scaling));
+        Presenter.Position = new PixelPoint(
+            area.X + Math.Max(0, (int)(area.Width - Presenter.Width * display.Scaling) / 2),
+            area.Y + Math.Max(0, (int)(area.Height - Presenter.Height * display.Scaling) / 2));
+    }
+
+    public void FocusShow()
+    {
+        if (sharedScreen)
+            audience?.Activate();
+        else if (Presenter.WindowState != WindowState.Minimized)
+            Presenter.BringForward();
+    }
+
+    public bool SwitchShowWindow()
+    {
+        if (!sharedScreen || audience is null)
+            return false;
+        if (Presenter.IsActive)
+        {
+            audience.SetPresentationLayer(true);
+            audience.Activate();
+        }
+        else
+        {
+            audience.SetPresentationLayer(false);
+            Presenter.BringForward();
+        }
+        return true;
     }
 
     public bool IsShowingOn(Screen screen, PixelRect bounds) =>
@@ -224,6 +289,29 @@ internal sealed class ShowSession : IDisposable
         }
     }
 
+    public int? NextPage(int page)
+    {
+        if (page + 1 < PageCount)
+            return page + 1;
+        return loop && PageCount > 1 ? 0 : null;
+    }
+
+    public Task MoveAsync(int offset) =>
+        GoToAsync(offset > 0 ? NextPage(RequestedPage) ?? RequestedPage : RequestedPage - 1);
+
+    public void SetLoop(bool enabled)
+    {
+        if (loop == enabled)
+            return;
+        loop = enabled;
+        var page = CurrentPage;
+        if (page + 1 < PageCount)
+            return;
+        Presenter.RefreshNext();
+        if (!IsPaused && turn is { } request)
+            _ = WarmAsync(request.Token);
+    }
+
     public async Task ResumeAsync(Screen selected)
     {
         if (disposed || !IsPaused)
@@ -240,11 +328,12 @@ internal sealed class ShowSession : IDisposable
                 Presenter.SetFeedback("Экран зрителей недоступен.");
                 return;
             }
+            PlacePresenter(selected, Presenter);
             OpenAudience(selected, frame);
             Presenter.SetRecovery(false);
             Presenter.SetFeedback(null);
             Presenter.SetCurrent(CurrentPage, PageCount, frame);
-            Presenter.BringForward();
+            FocusShow();
             elapsed.Start();
             timer.Start();
             _ = WarmAsync(token);
@@ -292,20 +381,31 @@ internal sealed class ShowSession : IDisposable
         try
         {
             // Queue audience-size neighbors first so they are ready for the next keypress.
-            var neighbors = new List<Task<PageFrame>>();
-            if (page + 1 < PageCount)
-                neighbors.Add(ShowController.RenderAsync(renderer, document, page + 1, screen, RenderPriority.Nearby, token));
+            var neighbors = new List<Task>();
+            if (NextPage(page) is { } following)
+                neighbors.Add(ShowController.RenderAsync(renderer, document, following, screen, RenderPriority.Nearby, token));
             if (page > 0)
                 neighbors.Add(ShowController.RenderAsync(renderer, document, page - 1, screen, RenderPriority.Nearby, token));
-            if (page + 1 < PageCount)
-            {
-                var preview = renderer.RenderAsync(document, page + 1, 640, 480, RenderPriority.Preview, token);
-                neighbors.Add(preview);
-                var frame = await preview;
-                if (!token.IsCancellationRequested && CurrentPage == page)
-                    Presenter.SetNext(frame);
-            }
+            neighbors.Add(WarmNextPreviewAsync(page, token));
             await Task.WhenAll(neighbors);
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception error)
+        {
+            if (!token.IsCancellationRequested)
+                Trace.TraceWarning(error.ToString());
+        }
+    }
+
+    private async Task WarmNextPreviewAsync(int page, CancellationToken token)
+    {
+        if (NextPage(page) is not { } following)
+            return;
+        try
+        {
+            var frame = await renderer.RenderAsync(document, following, 640, 480, RenderPriority.Preview, token);
+            if (!token.IsCancellationRequested && CurrentPage == page && NextPage(page) == following)
+                Presenter.SetNext(frame);
         }
         catch (OperationCanceledException) { }
         catch (Exception error)
@@ -381,7 +481,8 @@ internal sealed class ShowSession : IDisposable
 
 internal sealed class AudienceWindow : Window
 {
-    private const int MacMainMenuWindowLevel = 8;
+    private const int MacScreenSaverWindowLevelKey = 13;
+    private const nint MacPresentationSpaces = (1 << 0) | (1 << 8);
     private readonly Image image = UiElements.Preview();
     private WindowsAudienceLayer? windowsLayer;
 
@@ -392,7 +493,6 @@ internal sealed class AudienceWindow : Window
         WindowDecorations = WindowDecorations.None;
         ShowInTaskbar = false;
         ShowActivated = false;
-        Topmost = true;
         WindowStartupLocation = WindowStartupLocation.Manual;
         Position = screen.Bounds.Position;
         Width = screen.Bounds.Width / screen.Scaling;
@@ -409,24 +509,72 @@ internal sealed class AudienceWindow : Window
 
     public void PresentFullScreen(PixelRect bounds)
     {
-        // The borderless macOS window already fills its display. Native fullscreen creates a Space
-        // and may move it to a different display while another app is in fullscreen.
+        // A borderless macOS window can cover the screen without creating a separate Space.
         if (OperatingSystem.IsMacOS())
         {
-            if (TryGetPlatformHandle() is { HandleDescriptor: "NSWindow" } macWindow)
-            {
-                SetMacWindowLevel(macWindow.Handle, RegisterMacSelector("setLevel:"), (nint)(CGWindowLevelForKey(MacMainMenuWindowLevel) + 1));
-                OrderMacWindowFront(macWindow.Handle, RegisterMacSelector("orderFrontRegardless"));
-            }
-            return;
+            if (TryGetPlatformHandle() is not { HandleDescriptor: "NSWindow" } macWindow)
+                throw new InvalidOperationException("Не удалось получить окно показа на экране зрителей.");
+            SetMacWindowValue(macWindow.Handle, RegisterMacSelector("setCollectionBehavior:"), MacPresentationSpaces);
         }
-        WindowState = WindowState.FullScreen;
+        else
+        {
+            WindowState = WindowState.FullScreen;
+        }
+
         if (OperatingSystem.IsWindows())
         {
             if (TryGetPlatformHandle() is not { HandleDescriptor: "HWND" } handle)
                 throw new InvalidOperationException("Не удалось получить окно показа на экране зрителей.");
             windowsLayer = new WindowsAudienceLayer(handle.Handle, bounds);
         }
+        SetPresentationLayer(true);
+    }
+
+    public void SetPresentationLayer(bool raised)
+    {
+        if (OperatingSystem.IsMacOS())
+        {
+            if (TryGetPlatformHandle() is not { HandleDescriptor: "NSWindow" } macWindow)
+                return;
+            var level = raised ? CGWindowLevelForKey(MacScreenSaverWindowLevelKey) : 0;
+            SetMacWindowValue(macWindow.Handle, RegisterMacSelector("setLevel:"), level);
+            if (raised)
+            {
+                CoverMacDisplay(macWindow.Handle);
+                OrderMacWindowFront(macWindow.Handle, RegisterMacSelector("orderFrontRegardless"));
+            }
+        }
+        else if (windowsLayer is not null)
+        {
+            windowsLayer.SetRaised(raised);
+        }
+        else
+        {
+            Topmost = raised;
+        }
+    }
+
+    private static void CoverMacDisplay(IntPtr window)
+    {
+        var screen = GetMacWindowObject(window, RegisterMacSelector("screen"));
+        if (screen == IntPtr.Zero)
+            throw new InvalidOperationException("Не удалось определить границы экрана зрителей.");
+
+        // AppKit may constrain the initial window to the visible area when showing it.
+        // Set the native frame to the full screen after it has moved above the menu bar.
+        var frameSelector = RegisterMacSelector("frame");
+        MacRect frame;
+        if (RuntimeInformation.ProcessArchitecture == Architecture.X64)
+            GetMacRectX64(out frame, screen, frameSelector);
+        else
+            frame = GetMacRect(screen, frameSelector);
+        SetMacWindowFrame(window, RegisterMacSelector("setFrame:display:"), frame, 1);
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MacRect
+    {
+        public double X, Y, Width, Height;
     }
 
     [DllImport("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")]
@@ -436,7 +584,19 @@ internal sealed class AudienceWindow : Window
     private static extern IntPtr RegisterMacSelector(string name);
 
     [DllImport("/usr/lib/libobjc.A.dylib", EntryPoint = "objc_msgSend")]
-    private static extern void SetMacWindowLevel(IntPtr window, IntPtr selector, nint level);
+    private static extern IntPtr GetMacWindowObject(IntPtr window, IntPtr selector);
+
+    [DllImport("/usr/lib/libobjc.A.dylib", EntryPoint = "objc_msgSend")]
+    private static extern MacRect GetMacRect(IntPtr window, IntPtr selector);
+
+    [DllImport("/usr/lib/libobjc.A.dylib", EntryPoint = "objc_msgSend_stret")]
+    private static extern void GetMacRectX64(out MacRect frame, IntPtr window, IntPtr selector);
+
+    [DllImport("/usr/lib/libobjc.A.dylib", EntryPoint = "objc_msgSend")]
+    private static extern void SetMacWindowFrame(IntPtr window, IntPtr selector, MacRect frame, byte display);
+
+    [DllImport("/usr/lib/libobjc.A.dylib", EntryPoint = "objc_msgSend")]
+    private static extern void SetMacWindowValue(IntPtr window, IntPtr selector, nint value);
 
     [DllImport("/usr/lib/libobjc.A.dylib", EntryPoint = "objc_msgSend")]
     private static extern void OrderMacWindowFront(IntPtr window, IntPtr selector);

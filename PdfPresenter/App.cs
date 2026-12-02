@@ -64,9 +64,11 @@ internal sealed class Workspace : IDisposable
     private readonly Dictionary<string, DocumentWindow> documents = new(
         OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
     private readonly List<DocumentWindow> windows = new();
+    private Size? documentSize;
 
     public RenderService Renderer { get; } = new();
     public ShowController Show { get; }
+    public Screen? PreferredAudienceScreen { get; set; }
     public bool IsEmpty => windows.Count == 0;
 
     public Workspace() => Show = new ShowController(Renderer);
@@ -119,7 +121,12 @@ internal sealed class Workspace : IDisposable
 
     private DocumentWindow CreateWindow()
     {
-        var window = new DocumentWindow(this);
+        var window = new DocumentWindow(this, documentSize);
+        window.Resized += (_, args) =>
+        {
+            if (window.IsVisible && UiElements.IsNormalResize(window, args))
+                documentSize = args.ClientSize;
+        };
         windows.Add(window);
         window.Show();
         return window;

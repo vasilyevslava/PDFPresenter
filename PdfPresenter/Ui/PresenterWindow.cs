@@ -2,6 +2,7 @@ using System.Globalization;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
@@ -23,24 +24,24 @@ internal sealed class PresenterWindow : Window
     private readonly TextBlock showStatus = UiElements.Text(foreground: UiElements.DarkInk, size: 13);
     private readonly Border statusDot = new() { Width = 7, Height = 7, CornerRadius = new CornerRadius(4) };
     private readonly TextBlock feedback = UiElements.Text(foreground: UiElements.DarkMuted, size: 13);
-    private readonly ComboBox displays = new() { MinWidth = 150, MaxWidth = 205, PlaceholderText = "Нет экрана" };
+    private readonly ComboBox displays = new() { MaxWidth = 205, PlaceholderText = "Нет экрана" };
     private readonly Button resume;
     private readonly Button previous;
     private readonly Button forward;
     private readonly Border recovery;
-    private readonly Border heading;
+    private readonly Grid headingRow;
+    private readonly TextBlock timerLabel = UiElements.Text("Время показа", UiElements.DarkMuted, 11);
     private readonly Grid pages;
     private readonly Grid nextPane;
     private readonly Grid currentCaption;
-    private readonly StackPanel navigation;
-    private readonly Button compactButton;
-    private readonly Button expand;
-    private readonly Button compactEnd;
+    private readonly Grid navigation;
+    private readonly ToggleButton loop;
+    private readonly Button stop;
     private readonly Button count;
+    private readonly TextBlock countText = new() { TextTrimming = TextTrimming.CharacterEllipsis };
     private readonly Flyout jumpFlyout;
     private string digits = "";
-    private bool compact;
-    private Size fullSize;
+    private bool small;
 
     public PresenterWindow(ShowSession session)
     {
@@ -48,9 +49,9 @@ internal sealed class PresenterWindow : Window
         Title = "Докладчик";
         Width = 1020;
         Height = 620;
-        MinWidth = 700;
-        MinHeight = 420;
-        UiElements.ApplyFocusTheme(this, dark: true);
+        MinWidth = 240;
+        MinHeight = 140;
+        UiElements.ApplyMonochromeTheme(this, dark: true);
         WindowStartupLocation = WindowStartupLocation.Manual;
 
         showStatus.FontWeight = FontWeight.SemiBold;
@@ -63,20 +64,41 @@ internal sealed class PresenterWindow : Window
         status.Put(statusDot);
         status.Put(showStatus, column: 1);
         timer.FontWeight = FontWeight.SemiBold;
-        compactButton = UiElements.Button("Компактно", () => ToggleCompact(true));
-        var stop = UiElements.EndButton("■  Завершить", session.End);
-        var headingRow = UiElements.Grid("Auto", "*,Auto,*");
+        var loopIcon = new PathIcon
+        {
+            Data = Geometry.Parse("M 15,1 L 15,5 L 11,5 L 13,3 A 6,6 0 1 0 14,10 L 16,11 A 8,8 0 1 1 14,2 Z"),
+            Width = 16, Height = 16
+        };
+        loop = new ToggleButton
+        {
+            Content = loopIcon, MinWidth = 28, MinHeight = 28, Padding = new Thickness(5),
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        AutomationProperties.SetName(loop, "Цикл");
+        var loopSelected = Brush.Parse("#B5E4DD");
+        foreach (var state in new[] { "Checked", "CheckedPointerOver", "CheckedPressed" })
+        {
+            loop.Resources["ToggleButtonBackground" + state] = loopSelected;
+            loop.Resources["ToggleButtonForeground" + state] = UiElements.DarkCanvas;
+            loop.Resources["ToggleButtonBorderBrush" + state] = loopSelected;
+        }
+        ToolTip.SetTip(loop, "Цикл · после последнего слайда перейти к первому");
+        loop.IsCheckedChanged += (_, _) => session.SetLoop(loop.IsChecked == true);
+        stop = UiElements.EndButton("□  Завершить", session.End);
+        headingRow = UiElements.Grid("Auto", "*,Auto,*");
         headingRow.Margin = new Thickness(16, 11);
         headingRow.Put(status);
-        headingRow.Put(UiElements.Row(8, timer, UiElements.Text("Время показа", UiElements.DarkMuted, 11)), column: 1);
-        var headingActions = UiElements.Row(8, compactButton, stop);
+        var clock = UiElements.Row(8, timer, timerLabel);
+        clock.Margin = new Thickness(6, 0);
+        headingRow.Put(clock, column: 1);
+        var headingActions = UiElements.Row(6, loop, stop);
         headingActions.HorizontalAlignment = HorizontalAlignment.Right;
         headingRow.Put(headingActions, column: 2);
-        heading = UiElements.Surface(headingRow, UiElements.Dark, UiElements.DarkLine, new Thickness(0, 0, 0, 1));
+        var heading = UiElements.Surface(headingRow, UiElements.Dark, UiElements.DarkLine, new Thickness(0, 0, 0, 1));
 
         pages = UiElements.Grid("*", "2*,18,1*");
         pages.Margin = new Thickness(18, 16, 18, 14);
-        var currentPane = UiElements.Grid("Auto,*,Auto,Auto");
+        var currentPane = UiElements.Grid("Auto,*,Auto");
         currentCaption = Caption("Текущий", currentNumber);
         currentPane.Put(currentCaption);
         current.Margin = next.Margin = new Thickness(5);
@@ -86,7 +108,8 @@ internal sealed class PresenterWindow : Window
         currentPane.Put(currentCard, 1);
         pages.Put(currentPane);
         nextPane = UiElements.Grid("Auto,*");
-        nextPane.Put(Caption("Следующий", nextNumber));
+        var nextCaption = Caption("Следующий", nextNumber);
+        nextPane.Put(nextCaption);
         endOfDeck.IsVisible = false;
         endOfDeck.HorizontalAlignment = HorizontalAlignment.Center;
         var nextImages = new Grid { Children = { next, endOfDeck } };
@@ -95,30 +118,32 @@ internal sealed class PresenterWindow : Window
         nextCard.ClipToBounds = true;
         nextCard.VerticalAlignment = VerticalAlignment.Top;
         nextCard.Height = 171;
-        nextPane.SizeChanged += (_, _) => nextCard.Height = Math.Min(245, nextPane.Bounds.Width * 9 / 16);
+        nextPane.SizeChanged += (_, _) => nextCard.Height =
+            Math.Max(0, Math.Min(nextPane.Bounds.Height - nextCaption.DesiredSize.Height,
+                Math.Min(245, nextPane.Bounds.Width * 9 / 16)));
         nextPane.Put(nextCard, 1);
         pages.Put(nextPane, column: 2);
 
         previous = UiElements.Button("←", () => Navigate(-1), "Предыдущий слайд");
         forward = UiElements.Button("→", () => Navigate(1), "Следующий слайд");
-        expand = UiElements.Button("Развернуть", () => ToggleCompact(false), "Развернуть окно докладчика");
-        compactEnd = UiElements.EndButton("■", session.End);
-        expand.IsVisible = compactEnd.IsVisible = false;
         previous.MinWidth = forward.MinWidth = 44;
         previous.FontSize = forward.FontSize = 19;
         jumpFlyout = CreateJumpFlyout();
         count = UiElements.Button("", () => jumpFlyout.ShowAt(count!), "Перейти к слайду");
-        foreach (var button in new[] { previous, forward, count, expand, compactEnd })
+        count.Content = countText;
+        foreach (var button in new[] { previous, forward, count })
             button.MinHeight = 40;
-        navigation = UiElements.Row(8, previous, count, forward, expand, compactEnd);
-        navigation.HorizontalAlignment = HorizontalAlignment.Left;
+        navigation = UiElements.Grid("Auto", "Auto,Auto,Auto,*");
+        navigation.ColumnSpacing = 8;
+        navigation.Put(previous);
+        navigation.Put(count, column: 1);
+        navigation.Put(forward, column: 2);
         navigation.Margin = new Thickness(0, 12, 0, 0);
         currentPane.Put(navigation, 2);
         feedback.IsVisible = false;
-        feedback.TextWrapping = TextWrapping.Wrap;
-        feedback.Margin = new Thickness(0, 6, 0, 0);
+        feedback.TextTrimming = TextTrimming.CharacterEllipsis;
         AutomationProperties.SetLiveSetting(feedback, AutomationLiveSetting.Polite);
-        currentPane.Put(feedback, 3);
+        navigation.Put(feedback, column: 3);
 
         resume = UiElements.AccentButton("Возобновить", () =>
         {
@@ -127,9 +152,13 @@ internal sealed class PresenterWindow : Window
         });
         AutomationProperties.SetName(displays, "Экран зрителей для возобновления");
         displays.SelectionChanged += (_, _) => resume.IsEnabled = displays.SelectedItem is DisplayChoice;
-        var recoveryControls = UiElements.Row(8, displays, resume);
-        recoveryControls.Margin = new Thickness(12, 6);
-        recoveryControls.HorizontalAlignment = HorizontalAlignment.Center;
+        var recoveryControls = UiElements.Grid("Auto", "*,Auto");
+        recoveryControls.ColumnSpacing = 6;
+        recoveryControls.MaxWidth = 325;
+        recoveryControls.Margin = new Thickness(6, 4);
+        displays.HorizontalAlignment = HorizontalAlignment.Stretch;
+        recoveryControls.Put(displays);
+        recoveryControls.Put(resume, column: 1);
         recovery = UiElements.Surface(recoveryControls, UiElements.DarkRaised, UiElements.DarkLine, new Thickness(0, 1, 0, 0));
         recovery.IsVisible = false;
 
@@ -139,6 +168,7 @@ internal sealed class PresenterWindow : Window
         root.Put(pages, 1);
         root.Put(recovery, 2);
         Content = root;
+        root.SizeChanged += (_, _) => UpdateResponsiveLayout(root.Bounds.Size);
         AddHandler(KeyDownEvent, HandleKeys, RoutingStrategies.Tunnel);
         Deactivated += (_, _) =>
         {
@@ -223,16 +253,19 @@ internal sealed class PresenterWindow : Window
     {
         current.SetFrame(frame);
         next.SetFrame(null);
-        bool last = page + 1 == total;
         currentNumber.Text = (page + 1).ToString();
-        nextNumber.Text = last ? null : (page + 2).ToString();
-        endOfDeck.IsVisible = last;
-        count.Content = $"{page + 1} из {total}";
-        AutomationProperties.SetName(count, $"{count.Content}. Перейти к слайду");
+        countText.Text = $"{page + 1} из {total}";
+        AutomationProperties.SetName(count, $"{countText.Text}. Перейти к слайду");
         UpdateNavigation();
     }
 
     public void SetNext(PageFrame frame) => next.SetFrame(frame);
+
+    public void RefreshNext()
+    {
+        next.SetFrame(null);
+        UpdateNavigation();
+    }
 
     public void SetTime(TimeSpan elapsed) =>
         timer.Text = elapsed.TotalHours >= 1 ? elapsed.ToString(@"h\:mm\:ss") : elapsed.ToString(@"mm\:ss");
@@ -240,8 +273,10 @@ internal sealed class PresenterWindow : Window
     public void SetRecovery(bool paused)
     {
         recovery.IsVisible = paused;
-        statusDot.Background = paused ? UiElements.DarkWarning : UiElements.DarkAccent;
-        showStatus.Text = paused ? "Показ приостановлен" : session.AudienceScreenLabel;
+        statusDot.Background = paused ? Brushes.Transparent : UiElements.DarkAccent;
+        statusDot.BorderBrush = UiElements.DarkMuted;
+        statusDot.BorderThickness = new Thickness(paused ? 1 : 0);
+        showStatus.Text = paused ? "Показ приостановлен" : "Идёт показ";
         if (paused)
         {
             jumpFlyout.Hide();
@@ -255,6 +290,7 @@ internal sealed class PresenterWindow : Window
     {
         feedback.Text = message;
         feedback.IsVisible = !string.IsNullOrEmpty(message);
+        ToolTip.SetTip(feedback, message);
         if (session.Owner.IsActive)
             session.Owner.SetStatus(message ?? "");
     }
@@ -267,6 +303,11 @@ internal sealed class PresenterWindow : Window
         {
             args.Handled = true;
             session.CancelOrEnd();
+            return;
+        }
+        if (args.Key == Key.F6 && session.SwitchShowWindow())
+        {
+            args.Handled = true;
             return;
         }
         if (session.IsPaused)
@@ -283,14 +324,14 @@ internal sealed class PresenterWindow : Window
             args.Handled = true;
             if (digits.Length < 10)
                 digits += (char)('0' + digit);
-            SetFeedback($"Перейти к слайду {digits} · Enter");
+            ShowDigits();
             return;
         }
         switch (args.Key)
         {
             case Key.Back when digits.Length > 0:
                 digits = digits[..^1];
-                SetFeedback(digits.Length == 0 ? null : $"Перейти к слайду {digits} · Enter");
+                ShowDigits();
                 break;
             case Key.Enter when digits.Length > 0:
                 if (TryParsePage(digits, out int page))
@@ -312,7 +353,9 @@ internal sealed class PresenterWindow : Window
             case Key.Right:
             case Key.Down:
             case Key.PageDown:
-            case Key.Space:
+                Navigate(1);
+                break;
+            case Key.Space when args.Source != loop:
                 Navigate(1);
                 break;
             case Key.Home:
@@ -329,8 +372,11 @@ internal sealed class PresenterWindow : Window
     private void Navigate(int offset)
     {
         ClearDigits();
-        _ = session.GoToAsync(session.RequestedPage + offset);
+        _ = session.MoveAsync(offset);
     }
+
+    private void ShowDigits() =>
+        SetFeedback(digits.Length == 0 ? null : small ? $"{digits} · Enter" : $"Перейти к слайду {digits} · Enter");
 
     private bool TryParsePage(string? value, out int page) =>
         int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out page) &&
@@ -345,29 +391,45 @@ internal sealed class PresenterWindow : Window
     private void UpdateNavigation()
     {
         previous.IsEnabled = !session.IsPaused && session.CurrentPage > 0;
-        forward.IsEnabled = !session.IsPaused && session.CurrentPage + 1 < session.PageCount;
+        var following = session.NextPage(session.CurrentPage);
+        forward.IsEnabled = !session.IsPaused && following is not null;
+        nextNumber.Text = following is { } page ? (page + 1).ToString() : null;
+        endOfDeck.IsVisible = following is null;
         count.IsEnabled = !session.IsPaused;
     }
 
-    private void ToggleCompact(bool value)
+    private void UpdateResponsiveLayout(Size size)
     {
-        if (WindowState == WindowState.Maximized || WindowState == WindowState.FullScreen)
-            WindowState = WindowState.Normal;
-        if (value)
-            fullSize = new Size(Width, Height);
-        compact = value;
-        heading.IsVisible = currentCaption.IsVisible = !compact;
-        nextPane.IsVisible = !compact;
-        expand.IsVisible = compactEnd.IsVisible = compact;
-        pages.ColumnDefinitions[1].Width = new GridLength(compact ? 0 : 18);
-        pages.ColumnDefinitions[2].Width = compact ? new GridLength(0) : new GridLength(1, GridUnitType.Star);
-        pages.Margin = compact ? new Thickness(8) : new Thickness(18, 16, 18, 14);
-        navigation.HorizontalAlignment = compact ? HorizontalAlignment.Center : HorizontalAlignment.Left;
-        navigation.Margin = new Thickness(0, compact ? 8 : 12, 0, 0);
-        MinWidth = compact ? 340 : 700;
-        MinHeight = compact ? 240 : 420;
-        Width = compact ? 440 : fullSize.Width;
-        Height = compact ? 310 : fullSize.Height;
-        (compact ? expand : compactButton).Focus();
+        bool showNext = size.Width >= 620 && size.Height >= 300;
+        small = size.Width < 480 || size.Height < 235;
+        timerLabel.IsVisible = !small;
+        timer.FontSize = small ? 16 : Math.Clamp(size.Width / 35, 18, 28);
+        showStatus.FontSize = small ? 11 : 13;
+        stop.FontSize = small ? 12 : 13;
+        previous.FontSize = forward.FontSize = small ? 16 : 19;
+        count.FontSize = small ? 11 : 13;
+        stop.Content = small ? "□" : "□  Завершить";
+        stop.Padding = new Thickness(small ? 5 : 12, 3);
+        stop.MinHeight = small ? 26 : 34;
+        headingRow.Margin = small ? new Thickness(6, 3) : new Thickness(16, 11);
+        headingRow.ColumnDefinitions[2].Width = small ? GridLength.Auto : new GridLength(1, GridUnitType.Star);
+        currentCaption.IsVisible = size.Height >= 190;
+        nextPane.IsVisible = showNext;
+        pages.ColumnDefinitions[1].Width = new GridLength(showNext ? 18 : 0);
+        pages.ColumnDefinitions[2].Width = new GridLength(showNext ? 1 : 0, GridUnitType.Star);
+        pages.Margin = small ? new Thickness(6) : new Thickness(18, 16, 18, 14);
+        current.Margin = new Thickness(small ? 2 : 5);
+        navigation.Margin = new Thickness(0, small ? 4 : 12, 0, 0);
+        navigation.ColumnSpacing = small ? 4 : 8;
+        previous.MinWidth = forward.MinWidth = small ? 29 : 44;
+        foreach (var button in new[] { previous, forward, count })
+        {
+            button.MinHeight = small ? 26 : 40;
+            button.Padding = small ? new Thickness(5, 2) : new Thickness(12, 5);
+        }
+        count.MaxWidth = small ? 90 : 160;
+        feedback.FontSize = small ? 11 : 13;
+        if (digits.Length > 0)
+            ShowDigits();
     }
 }

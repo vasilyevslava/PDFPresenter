@@ -20,11 +20,20 @@ internal sealed record DisplayChoice(Screen Screen, string Label)
     {
         var home = window.Screens.ScreenFromWindow(window) ?? window.Screens.Primary;
         return window.Screens.All.Select((screen, index) =>
-                new DisplayChoice(screen, string.IsNullOrWhiteSpace(screen.DisplayName)
-                    ? $"Экран {index + 1}"
-                    : $"Экран {index + 1} · {screen.DisplayName}"))
-            .Where(choice => !choice.Screen.Equals(home))
+            {
+                var name = screen.IsPrimary ? $"Основной экран ({index + 1})" : $"Экран {index + 1}";
+                return new DisplayChoice(screen, string.IsNullOrWhiteSpace(screen.DisplayName)
+                    ? name
+                    : $"{name} · {screen.DisplayName}");
+            })
+            .OrderBy(choice => choice.Screen.Equals(home))
             .ToArray();
+    }
+
+    public static Screen? Resolve(Window window, Screen? preferred)
+    {
+        var choices = For(window);
+        return (choices.FirstOrDefault(choice => choice.Screen.Equals(preferred)) ?? choices.FirstOrDefault())?.Screen;
     }
 
     public static void Refresh(ComboBox selector, Window window)

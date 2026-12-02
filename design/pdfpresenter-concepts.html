@@ -7,12 +7,12 @@
 <style>
   :root {
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
-    color: #1d2824;
-    background: #f0f2ed;
+    color: #202020;
+    background: #f5f5f5;
     font-synthesis: none;
-    --quiet: #515c56;
-    --rule: #ccd3cb;
-    --ink: #1e2d27;
+    --quiet: #606060;
+    --rule: #dedede;
+    --ink: #202020;
   }
 
   *, *::before, *::after { box-sizing: border-box; }
@@ -40,13 +40,13 @@
     width: 27px;
     height: 27px;
     border-radius: 7px;
-    background: #233a30;
+    background: #222;
   }
   .brand-mark::before {
     content: "";
     position: absolute;
     inset: 7px 7px 8px;
-    border: 1px solid #e8eee8;
+    border: 1px solid #f5f5f5;
     border-radius: 2px;
   }
   .brand-mark::after {
@@ -55,7 +55,7 @@
     top: 10px;
     left: 12px;
     border: 3px solid transparent;
-    border-left: 4px solid #e8eee8;
+    border-left: 4px solid #f5f5f5;
   }
   .intro {
     display: flex;
@@ -68,16 +68,16 @@
   .intro p { color: var(--quiet); font-size: 14px; line-height: 1.5; margin: 13px 0 0; }
   .concepts {
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(4, auto);
     gap: 4px;
     padding: 4px;
-    background: #e4e9e2;
-    border: 1px solid #d5ddd4;
+    background: #ebebeb;
+    border: 1px solid var(--rule);
     border-radius: 10px;
     flex-shrink: 0;
   }
   .concepts button {
-    color: #46534b;
+    color: #555;
     background: transparent;
     border: 1px solid transparent;
     min-height: 38px;
@@ -86,12 +86,11 @@
     font-size: 14px;
     font-weight: 620;
   }
-  .concepts button:hover { background: #eef1ec; }
+  .concepts button:hover { background: #f4f4f4; }
   .concepts button[aria-pressed="true"] {
-    background: #fafcf8;
-    border-color: #d3dbd1;
-    color: #233a30;
-    box-shadow: 0 1px 2px #1f38241a;
+    background: #fff;
+    border-color: var(--rule);
+    color: var(--ink);
   }
   .viewbar {
     display: flex;
@@ -117,7 +116,7 @@
   .gallery-control select {
     min-height: 34px;
     border-radius: 7px;
-    background-color: #f9fbf7;
+    background-color: #fff;
     border: 1px solid var(--rule);
     padding: 4px 7px;
     color: var(--ink);
@@ -218,6 +217,53 @@
     --secondary: #293350;
     --warning: #ffc0c1;
   }
+  .window[data-design="monochrome"], :root[data-gallery-concept="monochrome"] dialog {
+    --workspace: #fff;
+    --surface: #fff;
+    --stage: #f2f2f2;
+    --chrome: #fafafa;
+    --line: #dedede;
+    --text: #202020;
+    --muted: #606060;
+    --accent: #202020;
+    --on-accent: #fff;
+    --selection: #e8e8e8;
+    --secondary: #f0f0f0;
+    --warning: #434343;
+  }
+  .window[data-design="monochrome"][data-mode="presenter"], :root[data-gallery-concept="monochrome"] #jump-dialog {
+    color-scheme: dark;
+    --workspace: #181818;
+    --surface: #242424;
+    --stage: #111;
+    --chrome: #1e1e1e;
+    --line: #383838;
+    --text: #f4f4f4;
+    --muted: #b6b6b6;
+    --accent: #f4f4f4;
+    --on-accent: #181818;
+    --selection: #363636;
+    --secondary: #2e2e2e;
+    --warning: #b6b6b6;
+  }
+  .window[data-design="monochrome"] { box-shadow: 0 12px 32px #00000014; }
+  .window[data-design="monochrome"] .window-chrome i { background: #a4a4a4; }
+  .window[data-design="monochrome"] .rail { background: #f7f7f7; }
+  .window[data-design="monochrome"] .thumbnail { border-radius: 9px; }
+  .window[data-design="monochrome"] .thumbnail[aria-current="page"] { color: var(--text); border-color: transparent; }
+  .window[data-design="monochrome"] .thumbnail[aria-current="page"] .thumbnail-number { font-weight: 720; }
+  .window[data-design="monochrome"] .document-stage .slide { box-shadow: 0 3px 12px #00000012, 0 0 0 1px #0000001a; }
+  .window[data-design="monochrome"] .window-toolbar button:not(.primary) { border-color: transparent; }
+  .window[data-design="monochrome"] .window-toolbar select { background-color: var(--secondary); }
+  .window[data-design="monochrome"] .glyph.play::before {
+    inset: 1px 2px 0 2px;
+    background: currentColor;
+    border: 0;
+    clip-path: polygon(8% 0, 94% 50%, 8% 100%, 8% 0, 22% 23%, 22% 77%, 69% 50%, 22% 23%);
+  }
+  .window[data-design="monochrome"] .glyph.stop::before { background: transparent; border: 1px solid currentColor; }
+  .window[data-design="monochrome"] .show-state.paused::before { background: transparent; border: 1px solid var(--muted); }
+  .window[data-design="monochrome"] .end { color: var(--text); }
   .window[data-size="minimal"] { width: 290px; height: 112px; border-radius: 8px; }
   .window[data-size="compact"] { width: min(440px, 100%); height: 310px; }
   .window[data-size="compact-min"] { width: min(340px, 100%); height: 240px; }
@@ -662,6 +708,21 @@
   .dialog-input { width: 100%; border: 1px solid #8e9b90; border-radius: 6px; min-height: 36px; padding: 5px 8px; font: inherit; }
   .dialog-input:focus-visible { outline: 2px solid #185e4d; outline-offset: 2px; }
   .input-error { color: #90352a; }
+  :root[data-gallery-concept="monochrome"] dialog {
+    color: var(--text);
+    background: var(--workspace);
+    border-color: var(--line);
+    box-shadow: 0 10px 40px #0004;
+  }
+  :root[data-gallery-concept="monochrome"] dialog::backdrop { background: #0006; }
+  :root[data-gallery-concept="monochrome"] dialog p { color: var(--muted); }
+  :root[data-gallery-concept="monochrome"] .dialog-input {
+    color: var(--text);
+    background: var(--surface);
+    border-color: var(--muted);
+  }
+  :root[data-gallery-concept="monochrome"] .dialog-input:focus-visible { outline-color: var(--accent); }
+  :root[data-gallery-concept="monochrome"] .dialog-input[aria-invalid="true"] { border-color: var(--text); }
 
   @container frame (max-width: 710px) {
     .window-toolbar { padding: 7px 9px; gap: 6px; }
@@ -729,8 +790,12 @@
   @media (max-width: 390px) {
     .gallery-control { flex-wrap: wrap; }
     .modes { gap: 12px; }
-    .concepts button { padding-inline: 11px; }
+    .concepts { flex-shrink: 1; }
+    .concepts button { padding-inline: 8px; }
     .window[data-size="normal"] { height: 460px; }
+  }
+  @media (max-width: 310px) {
+    .concepts { grid-template-columns: repeat(2, 1fr); }
   }
 </style>
 </head>
@@ -742,13 +807,14 @@
 
   <section class="intro" aria-labelledby="gallery-title">
     <div>
-      <h1 id="gallery-title">Три концепции</h1>
+      <h1 id="gallery-title">Дизайн PDFPresenter</h1>
       <p id="concept-description">Вертикальная лента и спокойное поле для чтения.</p>
     </div>
     <div class="concepts" role="group" aria-label="Дизайн">
       <button type="button" data-concept="focus" aria-pressed="true">Фокус</button>
       <button type="button" data-concept="scene" aria-pressed="false">Сцена</button>
       <button type="button" data-concept="atlas" aria-pressed="false">Атлас</button>
+      <button type="button" data-concept="monochrome" aria-pressed="false">Монохром</button>
     </div>
   </section>
 
@@ -900,7 +966,8 @@ const pages = [
 const descriptions = {
   focus: "Вертикальная лента и спокойное поле для чтения.",
   scene: "Широкий предпросмотр и лента страниц внизу.",
-  atlas: "Сетка миниатюр для быстрого обзора документа."
+  atlas: "Сетка миниатюр для быстрого обзора документа.",
+  monochrome: "Светлое окно PDF и графитовый пульт докладчика."
 };
 const documents = [
   "Северный берег.pdf",
@@ -912,7 +979,6 @@ const displays = [
 ];
 
 const state = {
-  design: "focus",
   mode: "document",
   documentSize: "normal",
   presenterSize: "normal",
@@ -1312,15 +1378,20 @@ for (const [action, instances] of Object.entries(buttons)) {
   for (const button of instances) button.addEventListener("click", actions[action]);
 }
 
-for (const button of conceptButtons) {
-  button.addEventListener("click", () => {
-    state.design = button.dataset.concept;
-    app.dataset.design = state.design;
-    byId("concept-description").textContent = descriptions[state.design];
-    for (const concept of conceptButtons) concept.setAttribute("aria-pressed", concept === button);
-    window.requestAnimationFrame(keepThumbnailVisible);
-  });
+function applyConceptFromHash() {
+  const hash = window.location.hash.slice(1);
+  const design = Object.hasOwn(descriptions, hash) ? hash : "focus";
+  app.dataset.design = design;
+  document.documentElement.dataset.galleryConcept = design;
+  byId("concept-description").textContent = descriptions[design];
+  for (const button of conceptButtons) button.setAttribute("aria-pressed", button.dataset.concept === design);
+  window.requestAnimationFrame(keepThumbnailVisible);
 }
+
+for (const button of conceptButtons) {
+  button.addEventListener("click", () => { window.location.hash = button.dataset.concept; });
+}
+window.addEventListener("hashchange", applyConceptFromHash);
 
 modeButtons.document.addEventListener("click", () => setMode("document"));
 modeButtons.presenter.addEventListener("click", () => {
@@ -1405,6 +1476,7 @@ document.addEventListener("keydown", event => {
   selectPage(shortcuts[key]);
 });
 
+applyConceptFromHash();
 renderDocumentName();
 renderSizeOptions();
 renderDisplays();
