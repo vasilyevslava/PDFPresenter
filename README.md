@@ -10,13 +10,15 @@
 dotnet run --project PdfPresenter/PdfPresenter.csproj
 ```
 
-На macOS команда `./packaging/macos/build.sh` создаёт локально подписанное приложение, архив ZIP и установочный DMG в `artifacts/macos`. Чтобы проверить ассоциацию с PDF, переместите приложение в «Программы», запустите его один раз, затем выберите в Finder **Свойства → Открывать в приложении → PDFPresenter → Настроить для всех**.
+На macOS команда `./packaging/macos/build.sh` создаёт архив ZIP и установочный DMG в `Релизы`. Локально подписанное приложение для проверки сохраняется в `artifacts/macos`. Чтобы проверить ассоциацию с PDF, переместите приложение в «Программы», запустите его один раз, затем выберите в Finder **Свойства → Открывать в приложении → PDFPresenter → Настроить для всех**.
 
-На Windows команда `./packaging/windows/build.ps1` с установленным Inno Setup 6.3+ создаёт отдельные установщики для x64 и ARM64 в `artifacts/windows`. После установки для двойного клика выберите PDFPresenter приложением по умолчанию для `.pdf` в системных настройках.
+На Windows команда `./packaging/windows/build.ps1` с установленным Inno Setup 6.3+ создаёт отдельные установщики для x64 и ARM64 в `Релизы`. После установки для двойного клика выберите PDFPresenter приложением по умолчанию для `.pdf` в системных настройках.
 
-Для macOS 12 Monterey используйте отдельные тестовые сборки `./packaging/macos/build.sh --monterey-arm64` для Apple Silicon или `./packaging/macos/build.sh --monterey-x64` для Intel. DMG сохраняются в `artifacts/macos/monterey`. Эти сборки используют PDFium 150 и проверяют минимальную версию macOS в нативных библиотеках. Для подтверждения совместимости нужен запуск на Monterey.
+Для macOS 12 Monterey используйте отдельные тестовые сборки `./packaging/macos/build.sh --monterey-arm64` для Apple Silicon или `./packaging/macos/build.sh --monterey-x64` для Intel. DMG сохраняются в `Релизы`. Эти сборки используют PDFium 150 и проверяют минимальную версию macOS в нативных библиотеках. Для подтверждения совместимости нужен запуск на Monterey.
 
-Windows-сборки с ключом `-FrameworkDependent` требуют отдельно установленный [.NET 10 Runtime](https://dotnet.microsoft.com/download/dotnet/10.0) для нужной архитектуры.
+Windows-сборки с ключом `-FrameworkDependent` сохраняются в `artifacts/windows` и требуют отдельно установленный [.NET 10 Runtime](https://dotnet.microsoft.com/download/dotnet/10.0) для нужной архитектуры.
+
+Папка `Релизы` содержит актуальные файлы для публикации. Добавляйте туда готовые переносимые сборки Windows, собранные отдельно от установщиков. Папка исключена из Git.
 
 ## Управление показом
 

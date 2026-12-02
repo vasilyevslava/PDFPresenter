@@ -1,6 +1,7 @@
 **/bin/
 **/obj/
 artifacts/
+/Релизы/
 .DS_Store
 
 .build-win/

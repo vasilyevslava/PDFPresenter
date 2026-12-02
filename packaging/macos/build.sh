@@ -3,7 +3,8 @@ set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
-output="$root/artifacts/macos"
+output="$root/Релизы"
+app_output="$root/artifacts/macos"
 rid=osx-arm64
 publish_options=(-p:MontereyBuild=false)
 case "${1:-}" in
@@ -11,7 +12,6 @@ case "${1:-}" in
     --monterey-arm64|--monterey-x64)
         rid="osx-${1##*-}"
         publish_options=(-p:MontereyBuild=true)
-        output="$output/monterey"
         ;;
     *) echo "Usage: $0 [--monterey-arm64|--monterey-x64]" >&2; exit 2 ;;
 esac
@@ -22,10 +22,13 @@ iconset="$staging/PDFPresenter.iconset"
 icon_source="$root/design/pdfpresenter-icon.png"
 
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$iconset" "$output"
+# macOS expects the visible artwork on an 824 px tile inside a 1024 px canvas.
+sips -z 824 824 "$icon_source" --out "$staging/icon-tile.png" >/dev/null
+sips -p 1024 1024 "$staging/icon-tile.png" --out "$staging/icon-canvas.png" >/dev/null
 for size in 16 32 128 256 512; do
     retina=$((size * 2))
-    sips -z "$size" "$size" "$icon_source" --out "$iconset/icon_${size}x${size}.png" >/dev/null
-    sips -z "$retina" "$retina" "$icon_source" --out "$iconset/icon_${size}x${size}@2x.png" >/dev/null
+    sips -z "$size" "$size" "$staging/icon-canvas.png" --out "$iconset/icon_${size}x${size}.png" >/dev/null
+    sips -z "$retina" "$retina" "$staging/icon-canvas.png" --out "$iconset/icon_${size}x${size}@2x.png" >/dev/null
 done
 iconutil -c icns "$iconset" -o "$app/Contents/Resources/PDFPresenter.icns"
 "${DOTNET:-dotnet}" publish "$root/PdfPresenter/PdfPresenter.csproj" -c Release -r "$rid" --self-contained \
@@ -64,6 +67,7 @@ if [[ -n "${1:-}" ]]; then
     exit
 fi
 
-rm -rf "$output/PDFPresenter.app"
-ditto "$app" "$output/PDFPresenter.app"
+mkdir -p "$app_output"
+rm -rf "$app_output/PDFPresenter.app"
+ditto "$app" "$app_output/PDFPresenter.app"
 ditto -c -k --keepParent "$app" "$output/PDFPresenter-macos-arm64.zip"
