@@ -19,7 +19,9 @@ internal static class Program
         if (!OperatingSystem.IsWindows())
             return Start(args);
 
-        args = args.Where(path => !string.IsNullOrWhiteSpace(path)).Select(Path.GetFullPath).ToArray();
+        args = args.Where(path => !string.IsNullOrWhiteSpace(path))
+            .Select(path => DocumentPath.TryGetFullPath(path, out var fullPath) ? fullPath : string.Empty)
+            .ToArray();
         using var activation = new WindowsActivation();
         if (!activation.Acquire())
         {
@@ -47,6 +49,8 @@ internal static class Program
 
 internal sealed class WindowsActivation : IDisposable
 {
+    private const int MaxRequestLength = 256 * 1024;
+    private const int MaxPaths = 256;
     private readonly string channel;
     private readonly Mutex instance;
     private readonly CancellationTokenSource shutdown = new();
@@ -69,6 +73,12 @@ internal sealed class WindowsActivation : IDisposable
 
     public bool Forward(string[] paths)
     {
+        if (paths.Length > MaxPaths)
+            return false;
+        var request = JsonSerializer.Serialize(paths);
+        if (request.Length > MaxRequestLength)
+            return false;
+
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(8));
         try
         {
@@ -77,16 +87,16 @@ internal sealed class WindowsActivation : IDisposable
             client.ConnectAsync(timeout.Token).GetAwaiter().GetResult();
             using var output = new StreamWriter(client, leaveOpen: true) { AutoFlush = true };
             using var input = new StreamReader(client, leaveOpen: true);
-            if (!uint.TryParse(input.ReadLineAsync(timeout.Token).AsTask().GetAwaiter().GetResult(),
+            if (!uint.TryParse(ReadLineAsync(input, 16, timeout.Token).GetAwaiter().GetResult(),
                     NumberStyles.None, CultureInfo.InvariantCulture, out uint processId))
                 return false;
             AllowSetForegroundWindow(processId);
-            output.WriteLineAsync(JsonSerializer.Serialize(paths).AsMemory(), timeout.Token).GetAwaiter().GetResult();
-            return input.ReadLineAsync(timeout.Token).AsTask().GetAwaiter().GetResult() == "OK";
+            output.WriteLineAsync(request.AsMemory(), timeout.Token).GetAwaiter().GetResult();
+            return ReadLineAsync(input, 16, timeout.Token).GetAwaiter().GetResult() == "OK";
         }
         catch (Exception error) when (error is IOException or OperationCanceledException or UnauthorizedAccessException)
         {
-            Trace.TraceError(error.ToString());
+            Trace.TraceError("PDFPresenter activation failed: {0}", error.GetType().Name);
             return false;
         }
     }
@@ -107,8 +117,9 @@ internal sealed class WindowsActivation : IDisposable
                 using var output = new StreamWriter(pipe, leaveOpen: true) { AutoFlush = true };
                 await output.WriteLineAsync(Environment.ProcessId.ToString(CultureInfo.InvariantCulture).AsMemory(),
                     timeout.Token).ConfigureAwait(false);
-                if (await input.ReadLineAsync(timeout.Token).ConfigureAwait(false) is { } line &&
-                    JsonSerializer.Deserialize<string[]>(line) is { } paths)
+                if (await ReadLineAsync(input, MaxRequestLength, timeout.Token).ConfigureAwait(false) is { } line &&
+                    JsonSerializer.Deserialize<string[]>(line) is { Length: <= MaxPaths } paths &&
+                    Array.TrueForAll(paths, path => path is not null))
                 {
                     activated(paths);
                     await output.WriteLineAsync("OK".AsMemory(), timeout.Token).ConfigureAwait(false);
@@ -117,7 +128,32 @@ internal sealed class WindowsActivation : IDisposable
             catch (Exception error) when (error is IOException or JsonException or OperationCanceledException)
             {
                 if (!token.IsCancellationRequested)
-                    Trace.TraceWarning(error.ToString());
+                    Trace.TraceWarning("PDFPresenter activation rejected: {0}", error.GetType().Name);
+            }
+        }
+    }
+
+    private static async Task<string?> ReadLineAsync(StreamReader reader, int limit, CancellationToken token)
+    {
+        var line = new StringBuilder();
+        var buffer = new char[Math.Min(limit + 2, 4096)];
+        while (true)
+        {
+            var count = await reader.ReadAsync(buffer.AsMemory(), token).ConfigureAwait(false);
+            if (count == 0)
+                return null;
+
+            var newline = Array.IndexOf(buffer, '\n', 0, count);
+            var length = newline < 0 ? count : newline;
+            if (line.Length + length > limit + 1)
+                return null;
+
+            line.Append(buffer, 0, length);
+            if (newline >= 0)
+            {
+                if (line.Length > 0 && line[^1] == '\r')
+                    line.Length--;
+                return line.Length <= limit ? line.ToString() : null;
             }
         }
     }

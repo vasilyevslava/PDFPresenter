@@ -8,15 +8,17 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon Condition="'$(RuntimeIdentifier)' == '' Or $(RuntimeIdentifier.StartsWith('win'))">../packaging/windows/PDFPresenter.ico</ApplicationIcon>
     <Product>PDFPresenter</Product>
-    <Version>0.1.4</Version>
-    <MacPdfiumVersion>159.0.8152</MacPdfiumVersion>
+    <Version>0.1.5</Version>
+    <MacPdfiumVersion>160.0.8193</MacPdfiumVersion>
     <MacPdfiumVersion Condition="'$(MontereyBuild)' == 'true'">150.0.7869</MacPdfiumVersion>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="Avalonia.Desktop" Version="12.2.0" />
-    <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.0" />
+    <PackageReference Include="Avalonia.Desktop" Version="12.2.1" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.1" />
+    <PackageReference Include="SkiaSharp" Version="4.159.0" />
+    <PackageReference Include="HarfBuzzSharp" Version="15.0.0.100" />
     <PackageReference Include="bblanchon.PDFium.macOS" Version="$(MacPdfiumVersion)" Condition="'$(RuntimeIdentifier)' == '' Or $(RuntimeIdentifier.StartsWith('osx'))" />
-    <PackageReference Include="bblanchon.PDFium.Win32" Version="159.0.8152" Condition="'$(RuntimeIdentifier)' == '' Or $(RuntimeIdentifier.StartsWith('win'))" />
+    <PackageReference Include="bblanchon.PDFium.Win32" Version="160.0.8193" Condition="'$(RuntimeIdentifier)' == '' Or $(RuntimeIdentifier.StartsWith('win'))" />
     <None Include="../packaging/licenses/*.txt" Link="licenses/%(Filename)%(Extension)"
           CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>

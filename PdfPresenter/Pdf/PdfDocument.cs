@@ -109,6 +109,40 @@ internal sealed unsafe class PdfDocument : IDisposable
     {
         private const string Library = "pdfium";
 
+        static Pdfium() => NativeLibrary.SetDllImportResolver(typeof(Pdfium).Assembly, ResolveLibrary);
+
+        private static IntPtr ResolveLibrary(string name, System.Reflection.Assembly assembly, DllImportSearchPath? searchPath)
+        {
+            if (name != Library)
+                return IntPtr.Zero;
+
+            var filename = OperatingSystem.IsWindows() ? "pdfium.dll" : "libpdfium.dylib";
+            var applicationDirectory = AppContext.BaseDirectory;
+            var publishedLibrary = Path.Combine(applicationDirectory, filename);
+            if (File.Exists(publishedLibrary))
+                return NativeLibrary.Load(publishedLibrary);
+
+            var developmentLibrary = Path.Combine(applicationDirectory, "runtimes",
+                RuntimeInformation.RuntimeIdentifier, "native", filename);
+            if (File.Exists(developmentLibrary))
+                return NativeLibrary.Load(developmentLibrary);
+
+            // The .NET host supplies the extraction directory for single-file builds.
+            if (AppContext.GetData("NATIVE_DLL_SEARCH_DIRECTORIES") is string searchDirectories)
+            {
+                foreach (var directory in searchDirectories.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
+                {
+                    if (!Path.IsPathFullyQualified(directory))
+                        continue;
+                    var bundledLibrary = Path.Combine(directory, filename);
+                    if (File.Exists(bundledLibrary))
+                        return NativeLibrary.Load(bundledLibrary);
+                }
+            }
+
+            throw new DllNotFoundException("PDFium was not found in the application or .NET bundle directories.");
+        }
+
         [DllImport(Library)] public static extern void FPDF_InitLibrary();
         [DllImport(Library)] public static extern void FPDF_DestroyLibrary();
         [DllImport(Library)] public static extern IntPtr FPDF_LoadMemDocument64(byte* data, nuint size, IntPtr password);

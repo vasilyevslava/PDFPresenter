@@ -59,6 +59,23 @@ public sealed class App : Application
     }
 }
 
+internal static class DocumentPath
+{
+    public static bool TryGetFullPath(string path, out string fullPath)
+    {
+        try
+        {
+            fullPath = Path.GetFullPath(path);
+            return true;
+        }
+        catch (Exception error) when (error is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            fullPath = string.Empty;
+            return false;
+        }
+    }
+}
+
 internal sealed class Workspace : IDisposable
 {
     private readonly Dictionary<string, DocumentWindow> documents = new(
@@ -87,12 +104,7 @@ internal sealed class Workspace : IDisposable
 
     private void Open(string path)
     {
-        string fullPath;
-        try
-        {
-            fullPath = Path.GetFullPath(path);
-        }
-        catch (Exception error) when (error is ArgumentException or NotSupportedException or PathTooLongException)
+        if (!DocumentPath.TryGetFullPath(path, out var fullPath))
         {
             (windows.LastOrDefault() ?? CreateWindow()).SetStatus("Не удалось прочитать путь к PDF.");
             return;
