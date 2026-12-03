@@ -1,10 +1,8 @@
 using System.Diagnostics;
-using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
-using Avalonia.Media;
 using Avalonia.Platform;
 using Avalonia.Threading;
 using PdfPresenter.Pdf;
@@ -148,9 +146,11 @@ internal sealed class ShowSession : IDisposable
     private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromSeconds(1) };
     private readonly Screens screens;
     private CancellationTokenSource? turn;
+    private CancellationTokenSource? resizeRender;
     private AudienceWindow? audience;
     private Screen? target;
     private PixelRect targetBounds;
+    private double targetScaling;
     private bool disposed;
     private bool screenEventsAttached;
     private bool sharedScreen;
@@ -273,6 +273,7 @@ internal sealed class ShowSession : IDisposable
             var frame = await ShowController.RenderAsync(renderer, document, page, screen, RenderPriority.Show, token);
             if (token.IsCancellationRequested || audience is null)
                 return;
+            UiElements.Cancel(ref resizeRender);
             audience.SetFrame(frame);
             CurrentPage = page;
             Presenter.SetCurrent(page, PageCount, frame);
@@ -358,13 +359,14 @@ internal sealed class ShowSession : IDisposable
         audience = window;
         target = screen;
         targetBounds = screen.Bounds;
+        targetScaling = screen.Scaling;
         try
         {
             window.SetFrame(frame);
             window.Show();
             if (window.Screens.ScreenFromWindow(window)?.Equals(screen) != true)
                 throw new InvalidOperationException("Не удалось вывести показ на выбранный экран.");
-            window.PresentFullScreen(targetBounds);
+            window.PresentFullScreen(screen);
         }
         catch
         {
@@ -424,17 +426,54 @@ internal sealed class ShowSession : IDisposable
             Presenter.SetRecovery(true);
             return;
         }
-        if (!screens.All.Any(screen => screen.Equals(target) && screen.Bounds == targetBounds))
+        var screen = screens.All.FirstOrDefault(candidate => candidate.Equals(target));
+        if (screen is not null)
         {
-            UiElements.Cancel(ref turn);
-            CloseAudience();
-            RequestedPage = CurrentPage;
-            elapsed.Stop();
-            timer.Stop();
-            Presenter.SetTime(elapsed.Elapsed);
-            Presenter.SetRecovery(true);
-            Presenter.SetFeedback("Показ приостановлен. Экран зрителей отключён или изменился.");
-            Presenter.BringForward();
+            if (screen.Bounds != targetBounds || screen.Scaling != targetScaling)
+            {
+                target = screen;
+                targetBounds = screen.Bounds;
+                targetScaling = screen.Scaling;
+                _ = RefreshDisplayAsync(audience!, screen);
+            }
+            return;
+        }
+
+        UiElements.Cancel(ref turn);
+        CloseAudience();
+        RequestedPage = CurrentPage;
+        elapsed.Stop();
+        timer.Stop();
+        Presenter.SetTime(elapsed.Elapsed);
+        Presenter.SetRecovery(true);
+        Presenter.SetFeedback("Показ приостановлен. Экран зрителей отключён.");
+        Presenter.BringForward();
+    }
+
+    private async Task RefreshDisplayAsync(AudienceWindow window, Screen screen)
+    {
+        UiElements.Cancel(ref resizeRender);
+        using var request = new CancellationTokenSource();
+        resizeRender = request;
+        var token = request.Token;
+        var page = CurrentPage;
+        try
+        {
+            window.UpdateDisplay(screen);
+            var frame = await ShowController.RenderAsync(renderer, document, page, screen, RenderPriority.Show, token);
+            if (!token.IsCancellationRequested)
+                window.SetFrame(frame, resetZoom: false);
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception error)
+        {
+            if (!token.IsCancellationRequested)
+                Presenter.SetFeedback(error.Message);
+        }
+        finally
+        {
+            if (resizeRender == request)
+                resizeRender = null;
         }
     }
 
@@ -447,6 +486,7 @@ internal sealed class ShowSession : IDisposable
 
     private void CloseAudience()
     {
+        UiElements.Cancel(ref resizeRender);
         var previous = audience;
         audience = null;
         previous?.Close();
@@ -477,127 +517,4 @@ internal sealed class ShowSession : IDisposable
         CloseAudience();
         Presenter.Close();
     }
-}
-
-internal sealed class AudienceWindow : Window
-{
-    private const int MacScreenSaverWindowLevelKey = 13;
-    private const nint MacPresentationSpaces = (1 << 0) | (1 << 8);
-    private readonly Image image = UiElements.Preview();
-    private WindowsAudienceLayer? windowsLayer;
-
-    public AudienceWindow(Screen screen)
-    {
-        Title = "PDFPresenter";
-        Background = Brushes.Black;
-        WindowDecorations = WindowDecorations.None;
-        ShowInTaskbar = false;
-        ShowActivated = false;
-        WindowStartupLocation = WindowStartupLocation.Manual;
-        Position = screen.Bounds.Position;
-        Width = screen.Bounds.Width / screen.Scaling;
-        Height = screen.Bounds.Height / screen.Scaling;
-        Content = image;
-        Closed += (_, _) =>
-        {
-            windowsLayer?.Dispose();
-            image.SetFrame(null);
-        };
-    }
-
-    public void SetFrame(PageFrame frame) => image.SetFrame(frame);
-
-    public void PresentFullScreen(PixelRect bounds)
-    {
-        // A borderless macOS window can cover the screen without creating a separate Space.
-        if (OperatingSystem.IsMacOS())
-        {
-            if (TryGetPlatformHandle() is not { HandleDescriptor: "NSWindow" } macWindow)
-                throw new InvalidOperationException("Не удалось получить окно показа на экране зрителей.");
-            SetMacWindowValue(macWindow.Handle, RegisterMacSelector("setCollectionBehavior:"), MacPresentationSpaces);
-        }
-        else
-        {
-            WindowState = WindowState.FullScreen;
-        }
-
-        if (OperatingSystem.IsWindows())
-        {
-            if (TryGetPlatformHandle() is not { HandleDescriptor: "HWND" } handle)
-                throw new InvalidOperationException("Не удалось получить окно показа на экране зрителей.");
-            windowsLayer = new WindowsAudienceLayer(handle.Handle, bounds);
-        }
-        SetPresentationLayer(true);
-    }
-
-    public void SetPresentationLayer(bool raised)
-    {
-        if (OperatingSystem.IsMacOS())
-        {
-            if (TryGetPlatformHandle() is not { HandleDescriptor: "NSWindow" } macWindow)
-                return;
-            var level = raised ? CGWindowLevelForKey(MacScreenSaverWindowLevelKey) : 0;
-            SetMacWindowValue(macWindow.Handle, RegisterMacSelector("setLevel:"), level);
-            if (raised)
-            {
-                CoverMacDisplay(macWindow.Handle);
-                OrderMacWindowFront(macWindow.Handle, RegisterMacSelector("orderFrontRegardless"));
-            }
-        }
-        else if (windowsLayer is not null)
-        {
-            windowsLayer.SetRaised(raised);
-        }
-        else
-        {
-            Topmost = raised;
-        }
-    }
-
-    private static void CoverMacDisplay(IntPtr window)
-    {
-        var screen = GetMacWindowObject(window, RegisterMacSelector("screen"));
-        if (screen == IntPtr.Zero)
-            throw new InvalidOperationException("Не удалось определить границы экрана зрителей.");
-
-        // AppKit may constrain the initial window to the visible area when showing it.
-        // Set the native frame to the full screen after it has moved above the menu bar.
-        var frameSelector = RegisterMacSelector("frame");
-        MacRect frame;
-        if (RuntimeInformation.ProcessArchitecture == Architecture.X64)
-            GetMacRectX64(out frame, screen, frameSelector);
-        else
-            frame = GetMacRect(screen, frameSelector);
-        SetMacWindowFrame(window, RegisterMacSelector("setFrame:display:"), frame, 1);
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct MacRect
-    {
-        public double X, Y, Width, Height;
-    }
-
-    [DllImport("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")]
-    private static extern int CGWindowLevelForKey(int key);
-
-    [DllImport("/usr/lib/libobjc.A.dylib", EntryPoint = "sel_registerName")]
-    private static extern IntPtr RegisterMacSelector(string name);
-
-    [DllImport("/usr/lib/libobjc.A.dylib", EntryPoint = "objc_msgSend")]
-    private static extern IntPtr GetMacWindowObject(IntPtr window, IntPtr selector);
-
-    [DllImport("/usr/lib/libobjc.A.dylib", EntryPoint = "objc_msgSend")]
-    private static extern MacRect GetMacRect(IntPtr window, IntPtr selector);
-
-    [DllImport("/usr/lib/libobjc.A.dylib", EntryPoint = "objc_msgSend_stret")]
-    private static extern void GetMacRectX64(out MacRect frame, IntPtr window, IntPtr selector);
-
-    [DllImport("/usr/lib/libobjc.A.dylib", EntryPoint = "objc_msgSend")]
-    private static extern void SetMacWindowFrame(IntPtr window, IntPtr selector, MacRect frame, byte display);
-
-    [DllImport("/usr/lib/libobjc.A.dylib", EntryPoint = "objc_msgSend")]
-    private static extern void SetMacWindowValue(IntPtr window, IntPtr selector, nint value);
-
-    [DllImport("/usr/lib/libobjc.A.dylib", EntryPoint = "objc_msgSend")]
-    private static extern void OrderMacWindowFront(IntPtr window, IntPtr selector);
 }

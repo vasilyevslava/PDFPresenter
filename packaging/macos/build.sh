@@ -6,15 +6,18 @@ root=$(cd "$here/../.." && pwd)
 output="$root/Релизы"
 app_output="$root/artifacts/macos"
 rid=osx-arm64
+dmg_name=PDFPresenter-macOS-14plus-AppleSilicon.dmg
 publish_options=(-p:MontereyBuild=false)
 case "${1:-}" in
     "") ;;
-    --monterey-arm64|--monterey-x64)
-        rid="osx-${1##*-}"
-        publish_options=(-p:MontereyBuild=true)
-        ;;
+    --monterey-arm64) dmg_name=PDFPresenter-macOS-12-Monterey-AppleSilicon.dmg ;;
+    --monterey-x64) dmg_name=PDFPresenter-macOS-12-Monterey-Intel.dmg ;;
     *) echo "Usage: $0 [--monterey-arm64|--monterey-x64]" >&2; exit 2 ;;
 esac
+if [[ -n "${1:-}" ]]; then
+    rid="osx-${1##*-}"
+    publish_options=(-p:MontereyBuild=true)
+fi
 staging=$(mktemp -d)
 trap 'rm -rf "$staging"' EXIT
 app="$staging/PDFPresenter.app"
@@ -53,10 +56,6 @@ fi
 codesign --force --deep --sign - "$app"
 codesign --verify --deep --strict "$app"
 
-dmg_name="PDFPresenter-macOS-arm64.dmg"
-if [[ -n "${1:-}" ]]; then
-    dmg_name="PDFPresenter-macOS-Monterey-${rid#osx-}.dmg"
-fi
 mkdir "$staging/dmg"
 ditto "$app" "$staging/dmg/PDFPresenter.app"
 ln -s /Applications "$staging/dmg/Applications"

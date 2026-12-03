@@ -8,7 +8,7 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon Condition="'$(RuntimeIdentifier)' == '' Or $(RuntimeIdentifier.StartsWith('win'))">../packaging/windows/PDFPresenter.ico</ApplicationIcon>
     <Product>PDFPresenter</Product>
-    <Version>0.1.3</Version>
+    <Version>0.1.4</Version>
     <MacPdfiumVersion>159.0.8152</MacPdfiumVersion>
     <MacPdfiumVersion Condition="'$(MontereyBuild)' == 'true'">150.0.7869</MacPdfiumVersion>
   </PropertyGroup>

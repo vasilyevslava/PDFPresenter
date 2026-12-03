@@ -10,7 +10,7 @@
 [Setup]
 AppId=PDFPresenter
 AppName=PDFPresenter
-AppVersion=0.1.3
+AppVersion=0.1.4
 DefaultDirName={localappdata}\Programs\PDFPresenter
 DefaultGroupName=PDFPresenter
 PrivilegesRequired=lowest
