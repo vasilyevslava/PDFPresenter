@@ -9,13 +9,27 @@ rid=osx-arm64
 dmg_name=PDFPresenter-macOS-14plus-AppleSilicon.dmg
 publish_options=(-p:MontereyBuild=false)
 corporate=false
+signed_dmg=false
 case "${1:-}" in
     "") ;;
     --corporate) corporate=true; output="$output/ПСИ-0.1.5" ;;
+    --signed-dmg) signed_dmg=true ;;
     --monterey-arm64) dmg_name=PDFPresenter-macOS-12-Monterey-AppleSilicon.dmg ;;
     --monterey-x64) dmg_name=PDFPresenter-macOS-12-Monterey-Intel.dmg ;;
-    *) echo "Usage: $0 [--corporate|--monterey-arm64|--monterey-x64]" >&2; exit 2 ;;
+    *) echo "Usage: $0 [--corporate|--signed-dmg|--monterey-arm64|--monterey-x64]" >&2; exit 2 ;;
 esac
+application_id=${PDFPRESENTER_MAC_APPLICATION_IDENTITY:-}
+installer_id=${PDFPRESENTER_MAC_INSTALLER_IDENTITY:-}
+notary_profile=${PDFPRESENTER_MAC_NOTARY_PROFILE:-}
+sign_distribution=false
+if "$signed_dmg" || { "$corporate" && [[ -n "$application_id$installer_id$notary_profile" ]]; }; then
+    : "${application_id:?Developer ID Application identity is required}"
+    : "${notary_profile:?notarytool keychain profile is required}"
+    if "$corporate"; then
+        : "${installer_id:?Developer ID Installer identity is required}"
+    fi
+    sign_distribution=true
+fi
 if [[ "${1:-}" == --monterey-* ]]; then
     rid="osx-${1##*-}"
     publish_options=(-p:MontereyBuild=true)
@@ -59,29 +73,27 @@ fi
 if "$corporate"; then
     "${PSI_PYTHON:-python3}" "$here/../psi/inventory.py" "$app/Contents/MacOS" \
         "${NUGET_PACKAGES:-$HOME/.nuget/packages}" "$output"
-    application_id=${PDFPRESENTER_MAC_APPLICATION_IDENTITY:-}
-    installer_id=${PDFPRESENTER_MAC_INSTALLER_IDENTITY:-}
-    notary_profile=${PDFPRESENTER_MAC_NOTARY_PROFILE:-}
-    if [[ -n "$application_id$installer_id$notary_profile" ]]; then
-        : "${application_id:?Developer ID Application identity is required}"
-        : "${installer_id:?Developer ID Installer identity is required}"
-        : "${notary_profile:?notarytool keychain profile is required}"
-        for binary in "$app/Contents/MacOS/"*; do
-            if [[ "$binary" != "$app/Contents/MacOS/PdfPresenter" ]] && file -b "$binary" | grep -q '^Mach-O'; then
-                codesign --force --options runtime --timestamp --sign "$application_id" "$binary"
-            fi
-        done
-        codesign --force --options runtime --timestamp --entitlements "$here/entitlements.plist" \
-            --sign "$application_id" "$app"
-        codesign --verify --deep --strict "$app"
-        ditto -c -k --keepParent "$app" "$staging/notarize.zip"
-        xcrun notarytool submit "$staging/notarize.zip" --wait --keychain-profile "$notary_profile"
-        xcrun stapler staple "$app"
-    else
-        codesign --force --deep --sign - "$app"
-        codesign --verify --deep --strict "$app"
-    fi
+fi
+if "$sign_distribution"; then
+    for binary in "$app/Contents/MacOS/"*; do
+        if [[ "$binary" != "$app/Contents/MacOS/PdfPresenter" ]] && file -b "$binary" | grep -q '^Mach-O'; then
+            codesign --force --options runtime --timestamp --sign "$application_id" "$binary"
+        fi
+    done
+    codesign --force --options runtime --timestamp --entitlements "$here/entitlements.plist" \
+        --sign "$application_id" "$app"
+    codesign --verify --deep --strict "$app"
+    ditto -c -k --keepParent "$app" "$staging/notarize.zip"
+    xcrun notarytool submit "$staging/notarize.zip" --wait --keychain-profile "$notary_profile"
+    xcrun stapler staple "$app"
+    xcrun stapler validate "$app"
+    spctl --assess --type execute "$app"
+else
+    codesign --force --deep --sign - "$app"
+    codesign --verify --deep --strict "$app"
+fi
 
+if "$corporate"; then
     mkdir "$staging/payload"
     mv "$app" "$staging/payload/"
     pkgbuild --analyze --root "$staging/payload" "$staging/components.plist"
@@ -96,7 +108,7 @@ if "$corporate"; then
 
     result="$staging/PDFPresenter-Corporate-macOS-arm64.pkg"
     product_options=(--distribution "$staging/Distribution" --package-path "$staging")
-    if [[ -n "$installer_id" ]]; then
+    if "$sign_distribution"; then
         productbuild "${product_options[@]}" --sign "$installer_id" "$result"
         xcrun notarytool submit "$result" --wait --keychain-profile "$notary_profile"
         xcrun stapler staple "$result"
@@ -110,14 +122,20 @@ if "$corporate"; then
     exit
 fi
 
-codesign --force --deep --sign - "$app"
-codesign --verify --deep --strict "$app"
-
 mkdir "$staging/dmg"
 ditto "$app" "$staging/dmg/PDFPresenter.app"
 ln -s /Applications "$staging/dmg/Applications"
-hdiutil create -ov -fs HFS+ -format UDZO -volname "PDFPresenter" \
-    -srcfolder "$staging/dmg" "$output/$dmg_name"
+dmg="$staging/$dmg_name"
+hdiutil create -fs HFS+ -format UDZO -volname "PDFPresenter" -srcfolder "$staging/dmg" "$dmg"
+if "$signed_dmg"; then
+    codesign --force --timestamp --sign "$application_id" "$dmg"
+    xcrun notarytool submit "$dmg" --wait --keychain-profile "$notary_profile"
+    xcrun stapler staple "$dmg"
+    xcrun stapler validate "$dmg"
+    spctl --assess --type open --context context:primary-signature "$dmg"
+fi
+hdiutil verify "$dmg"
+mv "$dmg" "$output/"
 
 if [[ "${1:-}" == --monterey-* ]]; then
     exit

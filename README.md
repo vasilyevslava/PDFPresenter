@@ -20,6 +20,8 @@ dotnet run --project PdfPresenter/PdfPresenter.csproj
 
 На macOS команда `./packaging/macos/build.sh` создаёт архив ZIP и установочный DMG в `Релизы`. Локально подписанное приложение для проверки сохраняется в `artifacts/macos`. Чтобы проверить ассоциацию с PDF, переместите приложение в «Программы», запустите его один раз, затем выберите в Finder **Свойства → Открывать в приложении → PDFPresenter → Настроить для всех**.
 
+Для распространения используйте `bash ./packaging/macos/build.sh --signed-dmg` с сертификатом Developer ID Application и профилем нотариализации Apple. Обычная сборка использует подпись ad hoc для локальных проверок. Gatekeeper может отклонить её при первом запуске после скачивания. [Порядок подписи](packaging/psi/DEPLOYMENT.md)
+
 На Windows команда `./packaging/windows/build.ps1` с установленным Inno Setup 6.3+ создаёт отдельные установщики для x64 и ARM64 в `Релизы`. После установки для двойного клика выберите PDFPresenter приложением по умолчанию для `.pdf` в системных настройках.
 
 Для macOS 12 Monterey используйте отдельные тестовые сборки `./packaging/macos/build.sh --monterey-arm64` для Apple Silicon или `./packaging/macos/build.sh --monterey-x64` для Intel. DMG сохраняются в `Релизы`. Эти сборки используют PDFium 150 и проверяют минимальную версию macOS в нативных библиотеках. Для подтверждения совместимости нужен запуск на Monterey.
@@ -28,7 +30,7 @@ Windows-сборки с ключом `-FrameworkDependent` сохраняютс�
 
 Папка `Релизы` содержит актуальные файлы для публикации. Добавляйте туда готовые переносимые сборки Windows, собранные отдельно от установщиков. Папка исключена из Git.
 
-Для передачи на ПСИ команды `./packaging/windows/build.ps1 -Corporate` и `bash ./packaging/macos/build.sh --corporate` записывают машинные установщики и SBOM в `Релизы/ПСИ-0.1.5`. Требуется Python 3.9+. [Инструкция для корпоративного развёртывания](packaging/psi/DEPLOYMENT.md)
+Для передачи на ПСИ команды `./packaging/windows/build.ps1 -Corporate` и `bash ./packaging/macos/build.sh --corporate` записывают машинные установщики и SBOM в `Релизы/ПСИ-0.1.5`. Ключ `-Windows10` добавляет отдельные пакеты для предварительной проверки на Windows 10 22H2 (19045). Требуется Python 3.9+. [Инструкция для корпоративного развёртывания](packaging/psi/DEPLOYMENT.md)
 
 ## Управление показом
 

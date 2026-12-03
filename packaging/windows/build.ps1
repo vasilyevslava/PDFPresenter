@@ -4,6 +4,7 @@
     [string]$InnoSetup = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
     [switch]$FrameworkDependent,
     [switch]$Corporate,
+    [switch]$Windows10,
     [string]$PrepublishedDirectory,
     [string]$OutputDirectory,
     [string]$Python = 'python',
@@ -13,6 +14,7 @@
 
 $ErrorActionPreference = 'Stop'
 if ($Corporate -and $FrameworkDependent) { throw 'Corporate setup must be self-contained.' }
+if ($Windows10 -and !$Corporate) { throw 'Windows10 is available with Corporate.' }
 if ($PrepublishedDirectory -and !$Corporate) { throw 'PrepublishedDirectory is available with Corporate.' }
 if ([bool]$SigningThumbprint -ne [bool]$TimestampServer) { throw 'Supply both SigningThumbprint and TimestampServer.' }
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
@@ -63,6 +65,7 @@ foreach ($target in $Architecture) {
         Copy-Item (Join-Path $PSScriptRoot 'PDFPresenter.iss'), (Join-Path $PSScriptRoot 'PDFPresenter.ico') -Destination $stage
         $arguments = @("/DTarget=$target", "/DPublishDir=$publish", "/O$stage")
         if ($Corporate) { $arguments += '/DCorporate=1' }
+        if ($Windows10) { $arguments += '/DWindows10=1' }
         if ($signTool) {
             $application = Join-Path $publish 'PdfPresenter.exe'
             & $signTool sign /sha1 $SigningThumbprint /tr $TimestampServer /fd SHA256 /td SHA256 $application
@@ -73,7 +76,13 @@ foreach ($target in $Architecture) {
         & $InnoSetup @arguments (Join-Path $stage 'PDFPresenter.iss')
         if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed for win-$target" }
 
-        $setup = if ($Corporate) { "PDFPresenter-Setup-Corporate-$target.exe" } else { "PDFPresenter-Setup-$target.exe" }
+        $setup = if ($Windows10) {
+            "PDFPresenter-Setup-Corporate-Windows10-$target.exe"
+        } elseif ($Corporate) {
+            "PDFPresenter-Setup-Corporate-$target.exe"
+        } else {
+            "PDFPresenter-Setup-$target.exe"
+        }
         if ($signTool) {
             & $signTool verify /pa (Join-Path $stage $setup)
             if ($LASTEXITCODE -ne 0) { throw "Setup signature verification failed for win-$target" }

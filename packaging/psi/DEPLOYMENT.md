@@ -13,6 +13,13 @@ PDFPresenter открывает PDF для чтения и показывает 
 
 Для обнаружения проверить машинную запись `HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\PDFPresenter-Corporate_is1` в 64-битном представлении реестра, а также версию `PdfPresenter.exe` в Program Files. Для тихого удаления взять путь из `QuietUninstallString` этой записи и добавить `/NORESTART`. Обновление выполняется новым корпоративным установщиком после завершения приложения. Перед переходом со старой установки в профиле удалите её штатным деинсталлятором в соответствующей учётной записи.
 
+**Windows 10 22H2, сборка 19045.** Для ПСИ доступны отдельные EXE с теми же командами обнаружения и удаления. В корпоративном каталоге назначать их устройствам с Windows 10 22H2 и соответствующей архитектурой. Для корпоративной эксплуатации 22H2 проверить наличие обновлений ESU. Avalonia указывает поддержку Windows 10 22H2 x64 на уровне best effort. Пакет ARM64 экспериментальный и требует отдельного прогона на Windows 10 ARM64. [Требования Avalonia](https://docs.avaloniaui.net/docs/supported-platforms) · [Microsoft ESU](https://learn.microsoft.com/windows/whats-new/enable-extended-security-updates)
+
+```powershell
+& '.\PDFPresenter-Setup-Corporate-Windows10-x64.exe' /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- /LOG
+& '.\PDFPresenter-Setup-Corporate-Windows10-arm64.exe' /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- /LOG
+```
+
 **macOS 14+ на Apple Silicon.** Передать PKG в MDM или запустить из административной консоли. Пакет размещает приложение в `/Applications/PDFPresenter.app`. Для обнаружения проверить версию приложения и квитанцию установки. Обновление выполняется установкой нового пакета. Для удаления переместить приложение в корзину, затем удалить квитанцию.
 
 ```sh
@@ -23,15 +30,17 @@ sudo pkgutil --forget app.pdfpresenter.desktop.installer
 
 ## Подпись и повторная проверка
 
-Сборка Windows запускается из `packaging/windows/build.ps1 -Corporate` с .NET 10 SDK, Python 3.9+ и Inno Setup. Если сертификат доступен через хранилище Windows, укажите `-SigningThumbprint` и корпоративный `-TimestampServer` (HTTPS). `signtool.exe` должен быть доступен через PATH. Проверить Authenticode у установленного `PdfPresenter.exe`, деинсталлятора и обоих EXE.
+Сборка Windows запускается из `packaging/windows/build.ps1 -Corporate` с .NET 10 SDK, Python 3.9+ и Inno Setup. Для вариантов Windows 10 добавить `-Windows10`. Если сертификат доступен через хранилище Windows, укажите `-SigningThumbprint` и корпоративный `-TimestampServer` (HTTPS). `signtool.exe` должен быть доступен через PATH. Проверить Authenticode у установленного `PdfPresenter.exe`, деинсталлятора и установочных EXE.
 
 Сборка macOS запускается через `bash packaging/macos/build.sh --corporate`. Для подписанной поставки задать `PDFPRESENTER_MAC_APPLICATION_IDENTITY`, `PDFPRESENTER_MAC_INSTALLER_IDENTITY` и `PDFPRESENTER_MAC_NOTARY_PROFILE`. Использовать сертификаты Developer ID и профиль `notarytool` из связки ключей. На чистом Mac проверить PKG, нотариальный билет и запуск приложения через Gatekeeper.
+
+Для распространения DMG запустить `bash packaging/macos/build.sh --signed-dmg` с `PDFPRESENTER_MAC_APPLICATION_IDENTITY` и `PDFPRESENTER_MAC_NOTARY_PROFILE`. Приложение и DMG получают подпись Developer ID, проходят нотариализацию, прикрепление билета и проверку Gatekeeper до выдачи файлов. Подпись ad hoc предназначена для локальных проверок. Если Gatekeeper показывает предупреждение при первом открытии старой сборки, для корпоративного распространения требуется заново собрать и передать подписанный пакет. [Нотариализация Apple](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution)
 
 Сверить `SHA256SUMS.txt` перед установкой. После переподписи или пересборки пересчитать хеши и привязать протокол к новым файлам. `LICENSE.txt` содержит проект условий внутреннего использования для согласования с правообладателем.
 
 ## Опубликованные файлы для предварительного просмотра
 
-Версия 0.1.4 доступна на GitHub.
+Версия 0.1.4 доступна на GitHub. Опубликованные EXE этой версии требуют Windows 11.
 
 - [Windows 11 x64](https://github.com/vasilyevslava/PDFPresenter/releases/download/v0.1.4/PDFPresenter-Setup-x64.exe)
 - [Windows 11 ARM64](https://github.com/vasilyevslava/PDFPresenter/releases/download/v0.1.4/PDFPresenter-Setup-arm64.exe)

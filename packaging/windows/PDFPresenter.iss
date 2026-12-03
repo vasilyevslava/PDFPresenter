@@ -23,7 +23,11 @@ PrivilegesRequired=admin
 DisableDirPage=yes
 UsePreviousAppDir=no
 RestartApplications=no
+#ifdef Windows10
+OutputBaseFilename=PDFPresenter-Setup-Corporate-Windows10-{#Target}
+#else
 OutputBaseFilename=PDFPresenter-Setup-Corporate-{#Target}
+#endif
 #else
 AppId=PDFPresenter
 DefaultDirName={localappdata}\Programs\PDFPresenter
@@ -37,7 +41,11 @@ SignedUninstaller=yes
 AppName=PDFPresenter
 AppVersion=0.1.5
 DefaultGroupName=PDFPresenter
+#ifdef Windows10
+MinVersion=10.0.19045
+#else
 MinVersion=10.0.22621
+#endif
 ArchitecturesAllowed={#InstallArchitecture}
 ArchitecturesInstallIn64BitMode={#InstallArchitecture}
 ChangesAssociations=yes
