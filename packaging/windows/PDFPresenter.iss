@@ -39,13 +39,13 @@ SignTool=PDFPresenter
 SignedUninstaller=yes
 #endif
 AppName=PDFPresenter
-AppVersion=0.1.5
-DefaultGroupName=PDFPresenter
-#ifdef Windows10
-MinVersion=10.0.19045
+#ifdef Corporate
+AppVersion=0.1.6
 #else
-MinVersion=10.0.22621
+AppVersion=0.1.5
 #endif
+DefaultGroupName=PDFPresenter
+MinVersion=10.0.19042
 ArchitecturesAllowed={#InstallArchitecture}
 ArchitecturesInstallIn64BitMode={#InstallArchitecture}
 ChangesAssociations=yes
@@ -58,8 +58,15 @@ SolidCompression=yes
 Name: "ru"; MessagesFile: "compiler:Languages\Russian.isl"
 Name: "en"; MessagesFile: "compiler:Default.isl"
 
+#ifdef Corporate
+[InstallDelete]
+Type: files; Name: "{app}\PdfPresenter.pdb"
+Type: files; Name: "{app}\libSkiaSharp.pdb"
+Type: files; Name: "{app}\libHarfBuzzSharp.pdb"
+#endif
+
 [Files]
-Source: "{#PublishDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#PublishDir}\*"; DestDir: "{app}"; Excludes: "*.pdb"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
 Name: "{autoprograms}\PDFPresenter"; Filename: "{app}\PdfPresenter.exe"
@@ -73,3 +80,19 @@ Root: {#AppRegistryRoot}; Subkey: "Software\PDFPresenter\Capabilities"; ValueTyp
 Root: {#AppRegistryRoot}; Subkey: "Software\PDFPresenter\Capabilities"; ValueType: string; ValueName: "ApplicationDescription"; ValueData: "PDF viewer for presenting on a second display"
 Root: {#AppRegistryRoot}; Subkey: "Software\PDFPresenter\Capabilities\FileAssociations"; ValueType: string; ValueName: ".pdf"; ValueData: "PDFPresenter.PDF"
 Root: {#AppRegistryRoot}; Subkey: "Software\RegisteredApplications"; ValueType: string; ValueName: "PDFPresenter"; ValueData: "Software\PDFPresenter\Capabilities"; Flags: uninsdeletevalue
+
+#ifdef Corporate
+[Code]
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  Result := '';
+  if FileExists(ExpandConstant('{app}\coreclr.dll')) or
+     FileExists(ExpandConstant('{app}\hostfxr.dll')) or
+     FileExists(ExpandConstant('{app}\System.Text.Json.dll')) or
+     FileExists(ExpandConstant('{app}\System.IO.Compression.dll')) or
+     FileExists(ExpandConstant('{app}\System.IO.Compression.ZipFile.dll')) or
+     FileExists(ExpandConstant('{app}\System.Net.Sockets.dll')) or
+     FileExists(ExpandConstant('{app}\System.Net.Quic.dll')) then
+    Result := 'Uninstall the old self-contained PDFPresenter before installing this version.';
+end;
+#endif

@@ -7,6 +7,9 @@ using System.Text;
 using System.Text.Json;
 using Avalonia;
 
+// Windows APIs come from System32. PDFium resolves its own absolute path.
+[assembly: DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+
 namespace PdfPresenter;
 
 internal static class Program

@@ -13,7 +13,7 @@
 )
 
 $ErrorActionPreference = 'Stop'
-if ($Corporate -and $FrameworkDependent) { throw 'Corporate setup must be self-contained.' }
+if ($Corporate) { $FrameworkDependent = $true }
 if ($Windows10 -and !$Corporate) { throw 'Windows10 is available with Corporate.' }
 if ($PrepublishedDirectory -and !$Corporate) { throw 'PrepublishedDirectory is available with Corporate.' }
 if ([bool]$SigningThumbprint -ne [bool]$TimestampServer) { throw 'Supply both SigningThumbprint and TimestampServer.' }
@@ -22,7 +22,7 @@ $project = Join-Path $root 'PdfPresenter\PdfPresenter.csproj'
 $outputPath = if ($OutputDirectory) {
     $OutputDirectory
 } elseif ($Corporate) {
-    Join-Path $root 'Релизы\ПСИ-0.1.5'
+    Join-Path $root 'Релизы\ПСИ-0.1.6'
 } elseif ($FrameworkDependent) {
     Join-Path $root 'artifacts\windows'
 } else {
@@ -35,6 +35,30 @@ $deployment = if ($FrameworkDependent) {
     @('--no-self-contained', '-p:EnableRuntimePackDownload=false')
 } else {
     @('--self-contained')
+}
+
+if ($Corporate) {
+    $deployment += @('-p:Version=0.1.6', '-p:RuntimeFrameworkVersion=10.0.16', '-p:RollForward=LatestPatch')
+}
+
+function Assert-CorporatePackage($publish, $target) {
+    $options = (Get-Content -Raw -LiteralPath "$publish\PdfPresenter.runtimeconfig.json" | ConvertFrom-Json).runtimeOptions
+    $deps = Get-Content -Raw -LiteralPath "$publish\PdfPresenter.deps.json" | ConvertFrom-Json
+    if ($options.framework.name -ne 'Microsoft.NETCore.App' -or
+        $options.framework.version -ne '10.0.16' -or $options.rollForward -ne 'LatestPatch' -or
+        $options.includedFrameworks -or $deps.runtimeTarget.name -ne ".NETCoreApp,Version=v10.0/win-$target" -or
+        !$deps.libraries.'PdfPresenter/0.1.6' -or ($deps.libraries.PSObject.Properties.Name -match '^runtimepack\.')) {
+        throw 'Expected PDFPresenter 0.1.6 with external .NET 10.0.16 or later patch.'
+    }
+    foreach ($binary in 'PdfPresenter.exe', 'PdfPresenter.dll') {
+        if ((Get-Item -LiteralPath "$publish\$binary").VersionInfo.FileVersion -ne '0.1.6.0') {
+            throw "Unexpected version of $binary. Publish from a clean build directory."
+        }
+    }
+    $blocked = Get-ChildItem -LiteralPath $publish -File -Recurse -Force | Where-Object {
+        $_.Name -match '^(System\..*|coreclr|clrjit|hostfxr|hostpolicy|mscorlib|msquic|netstandard|Microsoft\.CSharp)\.dll$'
+    }
+    if ($blocked) { throw "Runtime files in corporate payload: $($blocked.Name)" }
 }
 
 foreach ($target in $Architecture) {
@@ -62,6 +86,7 @@ foreach ($target in $Architecture) {
             }
         }
 
+        if ($Corporate) { Assert-CorporatePackage $publish $target }
         Copy-Item (Join-Path $PSScriptRoot 'PDFPresenter.iss'), (Join-Path $PSScriptRoot 'PDFPresenter.ico') -Destination $stage
         $arguments = @("/DTarget=$target", "/DPublishDir=$publish", "/O$stage")
         if ($Corporate) { $arguments += '/DCorporate=1' }
