@@ -4,7 +4,11 @@
 #if Target == "arm64"
 #define InstallArchitecture "arm64"
 #elif Target == "x64"
+#ifdef Corporate
+#define InstallArchitecture "x64compatible"
+#else
 #define InstallArchitecture "x64os"
+#endif
 #else
 #error Target must be x64 or arm64
 #endif
